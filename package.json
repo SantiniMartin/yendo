@@ -5,7 +5,7 @@
   "description": "Backend de una plataforma de viajes: solicitudes, asignación de choferes y calificaciones",
   "type": "module",
   "engines": {
-    "node": "^22.12.0"
+    "node": "^22.13.0"
   },
   "scripts": {
     "dev": "tsx watch src/servidor.ts",
