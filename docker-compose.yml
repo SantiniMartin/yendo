@@ -1,0 +1,21 @@
+services:
+  db:
+    image: postgis/postgis:17-3.5
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-yendo}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-yendo}
+      POSTGRES_DB: ${POSTGRES_DB:-yendo}
+    ports:
+      - '${POSTGRES_PORT:-54320}:5432'
+    volumes:
+      - datos-db:/var/lib/postgresql/data
+      # Solo corre la primera vez, con el volumen vacío: crea la base de tests.
+      - ./db/crear-base-test.sql:/docker-entrypoint-initdb.d/zz-crear-base-test.sql:ro
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}']
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+volumes:
+  datos-db:
