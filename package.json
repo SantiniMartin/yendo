@@ -11,18 +11,25 @@
     "dev": "tsx watch src/servidor.ts",
     "build": "tsc -p tsconfig.build.json",
     "start": "node dist/servidor.js",
+    "setup": "tsx scripts/migrar.ts",
+    "setup:test": "tsx scripts/migrar.ts --test",
+    "seed": "tsx scripts/seed.ts",
     "test": "vitest run",
+    "test:integracion": "vitest run --config vitest.integracion.config.ts",
     "test:watch": "vitest",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "express": "5.3.0"
+    "argon2": "0.45.1",
+    "express": "5.3.0",
+    "pg": "8.23.1"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
     "@types/express": "5.0.6",
     "@types/node": "22.20.5",
+    "@types/pg": "8.23.1",
     "@types/supertest": "7.2.1",
     "eslint": "10.13.0",
     "supertest": "7.3.1",
