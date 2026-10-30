@@ -1,8 +1,8 @@
-# ADR-001: Usamos ESM (o CommonJS) como sistema de módulos
+# ADR-001: Usamos ESM como sistema de módulos
 
-- **Estado:** propuesto
-- **Fecha:** 28/10/2026
-- **Participaron:** Elias Morales, Martin Santini (pendiente de decisión conjunta)
+- **Estado:** aceptado
+- **Fecha:** 29/10/2026
+- **Participaron:** Elias Morales, Martin Santini
 
 ## Contexto
 
@@ -33,12 +33,14 @@ El proyecto es un backend en Node.js 22 con TypeScript. Node tiene dos sistemas 
 
 ## Decisión
 
-*Pendiente.* La decisión la toma el grupo. Cuando la elijan, borrar esta línea y escribir la elección en una o dos oraciones.
+Usamos **ESM** (`"type": "module"` en `package.json`). Lo elegimos porque es el estándar actual de JavaScript y se adapta a las librerías que usa el proyecto (zod, pino, vitest).
 
 ## Consecuencias
 
-*Completar después de decidir.* Qué gana el proyecto con la elección, qué pierde y qué queda más difícil de ahora en adelante.
+- **Ganamos:** el código se escribe con `import` y `export`, igual que en el navegador. Las librerías del proyecto se usan sin adaptaciones.
+- **Perdemos:** los imports de archivos propios tienen que terminar en `.js` aunque el archivo sea `.ts` (por ejemplo, `import { crearApp } from './app.js'`). Si se olvida, el programa falla al arrancar con `ERR_MODULE_NOT_FOUND`.
+- **Queda más difícil:** usar una librería que solo tenga CommonJS. Habría que cargarla con un import dinámico o buscar otra.
 
 ## Qué nos haría cambiar de decisión
 
-*Completar después de decidir.* La condición concreta que obligaría a revisar esta decisión. Por ejemplo, que una librería imprescindible no funcione con ESM.
+Que una librería imprescindible para el proyecto no funcione con ESM y no tenga alternativa. En ese caso se vuelve a evaluar CommonJS y se reemplaza este ADR por uno nuevo.
