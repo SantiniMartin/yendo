@@ -5,4 +5,26 @@ export default tseslint.config(
   { ignores: ['dist/', 'coverage/', 'node_modules/'] },
   js.configs.recommended,
   tseslint.configs.recommended,
+  {
+    // Arquitectura hexagonal: el dominio solo conoce sus puertos. Express, pg
+    // y el resto de la infraestructura entran por los adaptadores de src/infra.
+    files: ['src/dominio/**/*.ts'],
+    rules: {
+      '@typescript-eslint/no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: ['express', 'express/*', 'pg', 'pg-*', 'argon2', 'pino', 'pino-*', 'zod', 'supertest'],
+              message: 'El dominio no importa librerías de infraestructura: usá un puerto de src/dominio/puertos.',
+            },
+            {
+              group: ['**/infra/**', '**/composicion*', '**/app*', '**/servidor*'],
+              message: 'El dominio no depende de los adaptadores: ellos dependen del dominio.',
+            },
+          ],
+        },
+      ],
+    },
+  },
 );
