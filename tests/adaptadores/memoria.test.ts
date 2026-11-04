@@ -1,0 +1,60 @@
+import { describe, expect, it } from 'vitest';
+import { NotificadorMemoria } from '../../src/infra/memoria/notificador-memoria.js';
+import { PagosSimulados } from '../../src/infra/memoria/pagos-simulados.js';
+import { RelojFijo } from '../../src/infra/memoria/reloj-fijo.js';
+import { UsuarioRepositorioMemoria } from '../../src/infra/memoria/usuario-repositorio-memoria.js';
+import { probarContratoUsuarioRepositorio } from '../contratos/usuario-repositorio.js';
+
+probarContratoUsuarioRepositorio('memoria', async () => new UsuarioRepositorioMemoria());
+
+describe('RelojFijo', () => {
+  it('marca la misma hora hasta que se lo adelanta', () => {
+    const reloj = new RelojFijo(new Date('2026-11-04T10:00:00Z'));
+
+    expect(reloj.ahora()).toEqual(new Date('2026-11-04T10:00:00Z'));
+    reloj.adelantar(30_000);
+    expect(reloj.ahora()).toEqual(new Date('2026-11-04T10:00:30Z'));
+  });
+
+  it('no deja cambiar la hora modificando la fecha devuelta', () => {
+    const reloj = new RelojFijo(new Date('2026-11-04T10:00:00Z'));
+
+    reloj.ahora().setFullYear(1999);
+
+    expect(reloj.ahora()).toEqual(new Date('2026-11-04T10:00:00Z'));
+  });
+});
+
+describe('NotificadorMemoria', () => {
+  it('guarda las notificaciones de cada destinatario', async () => {
+    const notificador = new NotificadorMemoria();
+
+    await notificador.notificar({ destinatarioId: 'a', tipo: 'oferta-nueva', datos: { viajeId: 'v1' } });
+    await notificador.notificar({ destinatarioId: 'b', tipo: 'viaje-aceptado', datos: {} });
+
+    expect(notificador.para('a')).toEqual([
+      { destinatarioId: 'a', tipo: 'oferta-nueva', datos: { viajeId: 'v1' } },
+    ]);
+  });
+});
+
+describe('PagosSimulados', () => {
+  const cobro = { viajeId: 'v1', pasajeroId: 'p1', montoCentavos: 150_000 };
+
+  it('aprueba los cobros y los registra', async () => {
+    const pagos = new PagosSimulados();
+
+    const resultado = await pagos.cobrar(cobro);
+
+    expect(resultado.aprobado).toBe(true);
+    expect(pagos.intentos).toEqual([cobro]);
+  });
+
+  it('rechaza solo el próximo cobro cuando se le pide', async () => {
+    const pagos = new PagosSimulados();
+    pagos.rechazarProximo('Tarjeta vencida');
+
+    expect(await pagos.cobrar(cobro)).toEqual({ aprobado: false, motivo: 'Tarjeta vencida' });
+    expect((await pagos.cobrar(cobro)).aprobado).toBe(true);
+  });
+});
