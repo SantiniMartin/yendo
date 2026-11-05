@@ -12,6 +12,7 @@ import {
 
 // Tests de dominio: corren sin base de datos ni servidor HTTP (enunciado 4.8).
 
+// Los 8 estados y los 4 actores, para poder recorrer todas las combinaciones.
 const ESTADOS: EstadoViaje[] = [
   'solicitado',
   'asignado',
@@ -25,6 +26,7 @@ const ESTADOS: EstadoViaje[] = [
 
 const ACTORES: Actor[] = ['pasajero', 'chofer', 'operador', 'sistema'];
 
+// Una fecha fija: así los resultados no dependen de la hora en que corre el test.
 const FECHA = new Date('2026-11-05T10:00:00Z');
 
 // Las transiciones válidas escritas a mano, separadas de la tabla del código.
@@ -72,10 +74,12 @@ function viajeEn(estado: EstadoViaje): Viaje {
   return { ...crearViaje('v1'), estado };
 }
 
+// Las cancelaciones piden motivo; el resto de los cambios no.
 function esCancelacion(estado: EstadoViaje): boolean {
   return estado === 'cancelado_por_pasajero' || estado === 'cancelado_por_chofer';
 }
 
+// Un viaje nuevo siempre arranca igual.
 describe('crearViaje', () => {
   it('arranca en solicitado y sin historial', () => {
     const viaje = crearViaje('v1');
@@ -85,6 +89,8 @@ describe('crearViaje', () => {
   });
 });
 
+// Cada transición permitida funciona y deja una entrada en el historial.
+// it.each corre el mismo test una vez por cada fila de VALIDAS.
 describe('transiciones válidas', () => {
   it.each(VALIDAS)('%s → %s por el %s', (desde, hacia, actor) => {
     const motivo = esCancelacion(hacia) ? 'el pasajero ya no lo necesita' : undefined;
@@ -96,7 +102,10 @@ describe('transiciones válidas', () => {
   });
 });
 
+// Todo lo que no está en la tabla se rechaza, y el mensaje de error
+// explica por qué.
 describe('transiciones inválidas', () => {
+  // Control de la cuenta: si da otro número, la lista VALIDAS cambió.
   it('hay 239 combinaciones inválidas', () => {
     expect(combinacionesInvalidas()).toHaveLength(239);
   });
@@ -145,6 +154,7 @@ describe('transiciones inválidas', () => {
   });
 });
 
+// Toda cancelación necesita un motivo escrito (invariante 3 de docs/modelo.md).
 describe('motivo de las cancelaciones', () => {
   it('cancelar sin motivo se rechaza', () => {
     expect(() =>
@@ -181,6 +191,7 @@ describe('motivo de las cancelaciones', () => {
   });
 });
 
+// El historial guarda cada cambio en orden y solo crece.
 describe('historial', () => {
   it('registra el recorrido completo de un viaje en orden', () => {
     const fechas = [
@@ -217,6 +228,7 @@ describe('historial', () => {
   });
 });
 
+// Los cuatro estados finales dan true; los otros cuatro, false.
 describe('esEstadoFinal', () => {
   it.each([
     ['finalizado', true],
