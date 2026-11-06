@@ -1,7 +1,9 @@
 import pg from 'pg';
 import { afterAll, beforeAll } from 'vitest';
+import { ChoferRepositorioPg } from '../../src/infra/db/chofer-repositorio-pg.js';
 import { migrar } from '../../src/infra/db/migrar.js';
 import { UsuarioRepositorioPg } from '../../src/infra/db/usuario-repositorio-pg.js';
+import { probarContratoChoferRepositorio } from '../contratos/chofer-repositorio.js';
 import { probarContratoUsuarioRepositorio } from '../contratos/usuario-repositorio.js';
 
 const url = process.env.TEST_DATABASE_URL;
@@ -22,7 +24,17 @@ afterAll(async () => {
   await pool.end();
 });
 
+// CASCADE: vacía también choferes y vehículos, que dependen de usuarios.
+async function vaciar() {
+  await pool.query('TRUNCATE usuarios CASCADE');
+}
+
 probarContratoUsuarioRepositorio('PostgreSQL', async () => {
-  await pool.query('TRUNCATE usuarios');
+  await vaciar();
   return new UsuarioRepositorioPg(pool);
+});
+
+probarContratoChoferRepositorio('PostgreSQL', async () => {
+  await vaciar();
+  return { choferes: new ChoferRepositorioPg(pool), usuarios: new UsuarioRepositorioPg(pool) };
 });
