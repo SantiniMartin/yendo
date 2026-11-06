@@ -1,8 +1,8 @@
 # ADR-002: Accedemos a PostgreSQL con SQL directo usando `pg`
 
-- **Estado:** propuesto
+- **Estado:** aceptado (05/11/2026)
 - **Fecha:** 04/11/2026
-- **Participaron:** Martin Santini (propuesta), Elias Morales (revisión)
+- **Participaron:** Martin Santini (propuesta), Elias Morales (revisión y aceptación)
 
 ## Contexto
 
