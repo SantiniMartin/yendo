@@ -27,9 +27,45 @@ Todos tienen la contraseña `yendo1234`.
 | Rol | Email |
 |---|---|
 | pasajero | pasajero@yendo.test |
-| chofer | chofer@yendo.test |
+| chofer (habilitado) | chofer@yendo.test |
+| chofer (pendiente de habilitación) | chofer.pendiente@yendo.test |
 | operador | operador@yendo.test |
 | admin | admin@yendo.test |
+
+## Roles y permisos
+
+| Rol | Cómo se crea | Qué puede hacer |
+|---|---|---|
+| **pasajero** | Se registra solo (`POST /auth/registro`) | Ver sus propios datos. Pedir y seguir sus viajes (#15). |
+| **chofer** | Se registra solo, con su vehículo. Queda pendiente hasta que un admin lo habilita | Ver sus propios datos y su vehículo. Una vez habilitado, aceptar viajes (#16). |
+| **operador** | Seed (no se puede registrar por la API) | Ver los datos de cualquier usuario, chofer y viaje. Cancelar viajes con motivo (#14). |
+| **admin** | Seed (no se puede registrar por la API) | Todo lo del operador, más listar los choferes pendientes y habilitarlos. |
+
+Si alguien pide un recurso que no es suyo (por ejemplo, `/usuarios/<id de otro>`), la respuesta es **404**, igual que si no existiera. Si la operación entera no es para su rol (por ejemplo, un pasajero que intenta habilitar choferes), la respuesta es **403**. Las reglas están en `src/dominio/autorizacion.ts` y la decisión, en el [ADR-003](docs/adr/0003-autenticacion-y-autorizacion.md).
+
+## API
+
+Todas las rutas, salvo registro y login, piden `Authorization: Bearer <token>`.
+
+| Método | Ruta | Quién | Qué hace |
+|---|---|---|---|
+| POST | `/auth/registro` | Cualquiera | Alta de pasajero o chofer (con `vehiculo`) |
+| POST | `/auth/login` | Cualquiera | Devuelve `token`, `expiraEn` y el usuario |
+| GET | `/usuarios/yo` | Autenticado | Los datos del usuario del token |
+| GET | `/usuarios/:id` | El mismo usuario, operador, admin | Datos de un usuario |
+| GET | `/choferes/:id` | El mismo chofer, operador, admin | Datos del chofer y su vehículo |
+| GET | `/choferes/pendientes` | admin | Choferes que esperan habilitación |
+| POST | `/choferes/:id/habilitar` | admin | Habilita a un chofer |
+
+Ejemplo:
+
+```bash
+curl -X POST localhost:3000/auth/login -H 'Content-Type: application/json' \
+  -d '{"email":"admin@yendo.test","contrasena":"yendo1234"}'
+curl localhost:3000/choferes/pendientes -H 'Authorization: Bearer <token>'
+```
+
+`JWT_SECRETO` en `.env` tiene que ser un valor propio de al menos 32 caracteres: el de `.env.example` es solo un ejemplo.
 
 ## Base de datos
 
