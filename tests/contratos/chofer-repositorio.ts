@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { Vehiculo } from '../../src/dominio/chofer.js';
+import { ChoferNoHabilitado } from '../../src/dominio/chofer.js';
 import { PatenteYaRegistrada, type ChoferRepositorio } from '../../src/dominio/puertos/choferes.js';
 import { EmailYaRegistrado, type NuevoUsuario, type UsuarioRepositorio } from '../../src/dominio/puertos/usuarios.js';
 
@@ -29,6 +30,7 @@ export function probarContratoChoferRepositorio(
       expect(chofer.vehiculo).toEqual(etios);
       expect(chofer.habilitado).toBe(false);
       expect(chofer.habilitadoEn).toBeNull();
+      expect(chofer.disponible).toBe(false);
     });
 
     it('el chofer registrado es también un usuario', async () => {
@@ -92,6 +94,29 @@ export function probarContratoChoferRepositorio(
 
       expect(await choferes.habilitar(pasajero.id, FECHA)).toBeNull();
       expect(await choferes.habilitar('no-es-un-uuid', FECHA)).toBeNull();
+    });
+
+    it('un chofer habilitado se pone disponible y vuelve a no disponible', async () => {
+      const { usuario } = await choferes.registrar(carlos, etios);
+      await choferes.habilitar(usuario.id, FECHA);
+
+      expect((await choferes.cambiarDisponibilidad(usuario.id, true))?.disponible).toBe(true);
+      expect((await choferes.cambiarDisponibilidad(usuario.id, false))?.disponible).toBe(false);
+      expect((await choferes.buscarPorUsuarioId(usuario.id))?.disponible).toBe(false);
+    });
+
+    it('un chofer sin habilitar no se puede poner disponible', async () => {
+      const { usuario } = await choferes.registrar(carlos, etios);
+
+      await expect(choferes.cambiarDisponibilidad(usuario.id, true)).rejects.toBeInstanceOf(ChoferNoHabilitado);
+      expect((await choferes.buscarPorUsuarioId(usuario.id))?.disponible).toBe(false);
+    });
+
+    it('cambiar la disponibilidad de alguien que no es chofer devuelve null', async () => {
+      const pasajero = await usuarios.crear({ ...carlos, rol: 'pasajero' });
+
+      expect(await choferes.cambiarDisponibilidad(pasajero.id, false)).toBeNull();
+      expect(await choferes.cambiarDisponibilidad('no-es-un-uuid', false)).toBeNull();
     });
   });
 }

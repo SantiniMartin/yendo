@@ -1,4 +1,4 @@
-import type { Chofer, Vehiculo } from '../../dominio/chofer.js';
+import { ChoferNoHabilitado, type Chofer, type Vehiculo } from '../../dominio/chofer.js';
 import { PatenteYaRegistrada, type ChoferRepositorio } from '../../dominio/puertos/choferes.js';
 import type { NuevoUsuario } from '../../dominio/puertos/usuarios.js';
 import type { UsuarioRepositorioMemoria } from './usuario-repositorio-memoria.js';
@@ -6,6 +6,7 @@ import type { UsuarioRepositorioMemoria } from './usuario-repositorio-memoria.js
 interface DatosChofer {
   vehiculo: Vehiculo;
   habilitadoEn: Date | null;
+  disponible: boolean;
 }
 
 // Comparte el repositorio de usuarios: igual que en PostgreSQL, un chofer es
@@ -24,7 +25,7 @@ export class ChoferRepositorioMemoria implements ChoferRepositorio {
     }
 
     const usuario = await this.usuarios.crear(datosUsuario);
-    this.porUsuarioId.set(usuario.id, { vehiculo: { ...vehiculo }, habilitadoEn: null });
+    this.porUsuarioId.set(usuario.id, { vehiculo: { ...vehiculo }, habilitadoEn: null, disponible: false });
     return (await this.buscarPorUsuarioId(usuario.id))!;
   }
 
@@ -38,6 +39,7 @@ export class ChoferRepositorioMemoria implements ChoferRepositorio {
       vehiculo: { ...datos.vehiculo },
       habilitado: datos.habilitadoEn !== null,
       habilitadoEn: datos.habilitadoEn ? new Date(datos.habilitadoEn) : null,
+      disponible: datos.disponible,
     };
   }
 
@@ -55,5 +57,21 @@ export class ChoferRepositorioMemoria implements ChoferRepositorio {
 
     datos.habilitadoEn ??= new Date(fecha);
     return this.buscarPorUsuarioId(usuarioId);
+  }
+
+  async cambiarDisponibilidad(usuarioId: string, disponible: boolean): Promise<Chofer | null> {
+    const datos = this.porUsuarioId.get(usuarioId);
+    if (!datos) return null;
+    if (disponible && datos.habilitadoEn === null) throw new ChoferNoHabilitado(usuarioId);
+
+    datos.disponible = disponible;
+    return this.buscarPorUsuarioId(usuarioId);
+  }
+
+  // No es parte del puerto: lo usa ViajeRepositorioMemoria para leer el
+  // chofer sin await, así la aceptación no se puede intercalar con otra.
+  estadoParaAceptar(usuarioId: string): { habilitado: boolean; disponible: boolean } | null {
+    const datos = this.porUsuarioId.get(usuarioId);
+    return datos ? { habilitado: datos.habilitadoEn !== null, disponible: datos.disponible } : null;
   }
 }

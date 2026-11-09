@@ -1,0 +1,180 @@
+import type { Pool, PoolClient } from 'pg';
+import { ChoferNoDisponible, ChoferNoHabilitado } from '../../dominio/chofer.js';
+import {
+  AsignarSinAceptar,
+  ViajeNoEncontrado,
+  type NuevoViaje,
+  type ViajeRepositorio,
+} from '../../dominio/puertos/viajes.js';
+import {
+  asignarChofer,
+  cambiarEstado,
+  ESTADOS_ACTIVOS,
+  type Actor,
+  type CambioDeEstado,
+  type EstadoViaje,
+  type PedidoDeCambio,
+  type Viaje,
+} from '../../dominio/viaje.js';
+import { esUuid, esViolacionUnica } from './errores-pg.js';
+import { enTransaccion } from './transaccion.js';
+
+interface FilaViaje {
+  id: string;
+  pasajero_id: string;
+  chofer_id: string | null;
+  estado: EstadoViaje;
+  origen_lat: number;
+  origen_lng: number;
+  destino_lat: number;
+  destino_lng: number;
+}
+
+interface FilaCambio {
+  desde: EstadoViaje;
+  hacia: EstadoViaje;
+  actor: Actor;
+  fecha: Date;
+  motivo: string | null;
+}
+
+// PostGIS guarda el punto como (longitud, latitud): X es lng e Y es lat.
+const COLUMNAS = `id, pasajero_id, chofer_id, estado,
+  ST_Y(origen::geometry) AS origen_lat, ST_X(origen::geometry) AS origen_lng,
+  ST_Y(destino::geometry) AS destino_lat, ST_X(destino::geometry) AS destino_lng`;
+
+type Conexion = Pool | PoolClient;
+
+export class ViajeRepositorioPg implements ViajeRepositorio {
+  constructor(private readonly pool: Pool) {}
+
+  async crear(datos: NuevoViaje): Promise<Viaje> {
+    const { rows } = await this.pool.query<FilaViaje>(
+      `INSERT INTO viajes (pasajero_id, origen, destino)
+       VALUES ($1, ST_SetSRID(ST_MakePoint($3, $2), 4326)::geography,
+                   ST_SetSRID(ST_MakePoint($5, $4), 4326)::geography)
+       RETURNING ${COLUMNAS}`,
+      [datos.pasajeroId, datos.origen.lat, datos.origen.lng, datos.destino.lat, datos.destino.lng],
+    );
+    return aViaje(rows[0]!, []);
+  }
+
+  async buscarPorId(id: string): Promise<Viaje | null> {
+    if (!esUuid(id)) return null;
+    return leerViaje(this.pool, id, false);
+  }
+
+  // El problema central (ADR-004). Dos choferes que aceptan el mismo viaje a
+  // la vez: los dos piden el bloqueo de la fila del viaje, uno lo obtiene y el
+  // otro espera. Cuando el primero confirma, el segundo lee el viaje ya
+  // asignado y asignarChofer() lo rechaza con ViajeNoDisponible.
+  async aceptar(viajeId: string, choferId: string, fecha: Date): Promise<Viaje> {
+    if (!esUuid(viajeId)) throw new ViajeNoEncontrado(viajeId);
+    if (!esUuid(choferId)) throw new ChoferNoHabilitado(choferId);
+
+    try {
+      return await enTransaccion(this.pool, async (cliente) => {
+        // Orden fijo: primero el viaje, después el chofer. Toda operación que
+        // bloquee los dos tiene que seguir este orden; si una lo invirtiera,
+        // dos transacciones podrían esperarse entre sí para siempre (deadlock).
+        const viaje = await leerViaje(cliente, viajeId, true);
+        if (!viaje) throw new ViajeNoEncontrado(viajeId);
+
+        // Con el chofer bloqueado, otra aceptación del mismo chofer (de otro
+        // viaje) espera acá hasta que esta termine.
+        const { rows } = await cliente.query<{ habilitado: boolean; disponible: boolean }>(
+          'SELECT habilitado, disponible FROM choferes WHERE usuario_id = $1 FOR UPDATE',
+          [choferId],
+        );
+        const chofer = rows[0];
+        if (!chofer) throw new ChoferNoHabilitado(choferId);
+
+        // Tiene que ser una consulta aparte, después del bloqueo: en READ
+        // COMMITTED cada consulta ve lo confirmado hasta que empieza. Si fuera
+        // parte del SELECT de arriba, vería la base de antes de esperar y no
+        // encontraría el viaje que el otro acaba de confirmar.
+        const activo = await cliente.query(
+          'SELECT 1 FROM viajes WHERE chofer_id = $1 AND estado = ANY($2) LIMIT 1',
+          [choferId, ESTADOS_ACTIVOS],
+        );
+
+        const asignado = asignarChofer(
+          viaje,
+          {
+            id: choferId,
+            habilitado: chofer.habilitado,
+            disponible: chofer.disponible,
+            tieneViajeActivo: activo.rowCount !== 0,
+          },
+          fecha,
+        );
+        await guardarCambio(cliente, asignado);
+        return asignado;
+      });
+    } catch (error) {
+      // Solo pasa si alguien se saltea el bloqueo: la base es la segunda línea.
+      if (esViolacionUnica(error, 'viajes_un_activo_por_chofer')) throw new ChoferNoDisponible(choferId);
+      throw error;
+    }
+  }
+
+  async cambiarEstado(viajeId: string, pedido: PedidoDeCambio): Promise<Viaje> {
+    if (pedido.hacia === 'asignado') throw new AsignarSinAceptar();
+    if (!esUuid(viajeId)) throw new ViajeNoEncontrado(viajeId);
+
+    return enTransaccion(this.pool, async (cliente) => {
+      // Solo se bloquea el viaje: el chofer queda libre solo, porque "ocupado"
+      // se deduce de tener un viaje activo.
+      const viaje = await leerViaje(cliente, viajeId, true);
+      if (!viaje) throw new ViajeNoEncontrado(viajeId);
+
+      const cambiado = cambiarEstado(viaje, pedido);
+      await guardarCambio(cliente, cambiado);
+      return cambiado;
+    });
+  }
+}
+
+async function leerViaje(conexion: Conexion, id: string, bloquear: boolean): Promise<Viaje | null> {
+  const { rows } = await conexion.query<FilaViaje>(
+    `SELECT ${COLUMNAS} FROM viajes WHERE id = $1 ${bloquear ? 'FOR UPDATE' : ''}`,
+    [id],
+  );
+  if (!rows[0]) return null;
+
+  const historial = await conexion.query<FilaCambio>(
+    'SELECT desde, hacia, actor, fecha, motivo FROM viaje_cambios WHERE viaje_id = $1 ORDER BY id',
+    [id],
+  );
+  return aViaje(rows[0], historial.rows);
+}
+
+// Guarda el estado nuevo y solo la última entrada del historial: las
+// anteriores ya están y no se tocan.
+async function guardarCambio(cliente: PoolClient, viaje: Viaje): Promise<void> {
+  const cambio = viaje.historial.at(-1)!;
+  await cliente.query('UPDATE viajes SET estado = $2, chofer_id = $3 WHERE id = $1', [
+    viaje.id,
+    viaje.estado,
+    viaje.choferId,
+  ]);
+  await cliente.query(
+    `INSERT INTO viaje_cambios (viaje_id, desde, hacia, actor, fecha, motivo)
+     VALUES ($1, $2, $3, $4, $5, $6)`,
+    [viaje.id, cambio.desde, cambio.hacia, cambio.actor, cambio.fecha, cambio.motivo],
+  );
+}
+
+function aViaje(fila: FilaViaje, historial: FilaCambio[]): Viaje {
+  return {
+    id: fila.id,
+    pasajeroId: fila.pasajero_id,
+    choferId: fila.chofer_id,
+    origen: { lat: fila.origen_lat, lng: fila.origen_lng },
+    destino: { lat: fila.destino_lat, lng: fila.destino_lng },
+    estado: fila.estado,
+    historial: historial.map(
+      (c): CambioDeEstado => ({ desde: c.desde, hacia: c.hacia, actor: c.actor, fecha: c.fecha, motivo: c.motivo }),
+    ),
+  };
+}
