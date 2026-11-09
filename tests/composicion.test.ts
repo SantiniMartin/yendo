@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { crearDependencias, opcionesDesdeEntorno } from '../src/composicion.js';
+import { crearDependencias } from '../src/composicion.js';
 import { ChoferRepositorioPg } from '../src/infra/db/chofer-repositorio-pg.js';
 import { UsuarioRepositorioPg } from '../src/infra/db/usuario-repositorio-pg.js';
 import { ChoferRepositorioMemoria } from '../src/infra/memoria/chofer-repositorio-memoria.js';
@@ -45,26 +45,22 @@ describe('composición', () => {
     );
   });
 
-  it('lee las opciones de las variables de entorno', () => {
-    expect(
-      opcionesDesdeEntorno({ PERSISTENCIA: 'memoria', JWT_SECRETO: SECRETO_TESTS, JWT_DURACION_MINUTOS: '15' }),
-    ).toEqual({ persistencia: 'memoria', databaseUrl: undefined, jwtSecreto: SECRETO_TESTS, jwtDuracionMinutos: 15 });
+  it('con persistencia memoria la base siempre está lista', async () => {
+    const dependencias = crearDependencias({ persistencia: 'memoria', ...JWT });
+
+    expect(await dependencias.baseLista()).toBe(true);
+    await dependencias.cerrar();
   });
 
-  it('usa 60 minutos si no se indica la duración del token', () => {
-    expect(opcionesDesdeEntorno({ PERSISTENCIA: 'memoria' }).jwtDuracionMinutos).toBe(60);
-  });
+  it('con persistencia postgres, una base que no contesta no está lista', async () => {
+    // El puerto 1 no tiene nada escuchando: la conexión falla y no debe lanzar un error.
+    const dependencias = crearDependencias({
+      persistencia: 'postgres',
+      databaseUrl: 'postgres://usuario:clave@localhost:1/base',
+      ...JWT,
+    });
 
-  it('rechaza un valor de PERSISTENCIA desconocido o vacío', () => {
-    expect(() => opcionesDesdeEntorno({ PERSISTENCIA: 'mongo' })).toThrow('memoria o postgres');
-    expect(() => opcionesDesdeEntorno({})).toThrow('vacía');
-  });
-
-  it('rechaza una duración de token que no es un entero positivo', () => {
-    for (const valor of ['0', '-5', '1.5', 'una hora']) {
-      expect(() => opcionesDesdeEntorno({ PERSISTENCIA: 'memoria', JWT_DURACION_MINUTOS: valor })).toThrow(
-        'JWT_DURACION_MINUTOS',
-      );
-    }
+    expect(await dependencias.baseLista()).toBe(false);
+    await dependencias.cerrar();
   });
 });

@@ -45,7 +45,7 @@ Si alguien pide un recurso que no es suyo (por ejemplo, `/usuarios/<id de otro>`
 
 ## API
 
-Todas las rutas, salvo registro y login, piden `Authorization: Bearer <token>`.
+Todas las rutas, salvo registro, login, `/health` y `/ready`, piden `Authorization: Bearer <token>`.
 
 | Método | Ruta | Quién | Qué hace |
 |---|---|---|---|
@@ -56,6 +56,8 @@ Todas las rutas, salvo registro y login, piden `Authorization: Bearer <token>`.
 | GET | `/choferes/:id` | El mismo chofer, operador, admin | Datos del chofer y su vehículo |
 | GET | `/choferes/pendientes` | admin | Choferes que esperan habilitación |
 | POST | `/choferes/:id/habilitar` | admin | Habilita a un chofer |
+| GET | `/health` | Cualquiera | El proceso está vivo (200) |
+| GET | `/ready` | Cualquiera | Puede atender pedidos: la base contesta y las migraciones están aplicadas (200), o está cerrando o sin base lista (503) |
 
 Ejemplo:
 
@@ -66,6 +68,26 @@ curl localhost:3000/choferes/pendientes -H 'Authorization: Bearer <token>'
 ```
 
 `JWT_SECRETO` en `.env` tiene que ser un valor propio de al menos 32 caracteres: el de `.env.example` es solo un ejemplo.
+
+## Configuración
+
+Todo sale de variables de entorno (en desarrollo, del archivo `.env`) y se valida al arrancar con zod en `src/config.ts`. Si falta una o está mal, el servidor no arranca: dice qué variables arreglar y sale con código 1.
+
+| Variable | Obligatoria | Qué es |
+|---|---|---|
+| `PERSISTENCIA` | Sí | `memoria` o `postgres` |
+| `DATABASE_URL` | Con `postgres` | Conexión a la base |
+| `JWT_SECRETO` | Sí | Firma de los tokens, mínimo 32 caracteres |
+| `JWT_DURACION_MINUTOS` | No (60) | Cuánto dura una sesión |
+| `PORT` | No (3000) | Puerto del servidor |
+| `PLAZO_APAGADO_MS` | No (10000) | Cuánto espera a los pedidos en curso al apagar |
+| `ENDPOINT_LENTO` | No (false) | Activa `GET /pruebas/lento`, solo para la demo del apagado |
+
+## Apagado ordenado
+
+Ante `SIGTERM` (lo manda Docker) o Ctrl+C, el servidor deja de aceptar conexiones, `/ready` pasa a 503, termina los pedidos en curso, cierra la base y sale con código 0. Si pasado `PLAZO_APAGADO_MS` todavía quedan pedidos, sale igual con código 1.
+
+Para verlo: arrancar con `ENDPOINT_LENTO=true`, pedir `curl localhost:3000/pruebas/lento?ms=8000` y, mientras espera, apretar Ctrl+C en el servidor. La respuesta llega igual antes de que el proceso termine.
 
 ## Base de datos
 

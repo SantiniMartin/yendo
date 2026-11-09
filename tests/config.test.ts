@@ -1,0 +1,101 @@
+import { describe, expect, it } from 'vitest';
+import { ConfiguracionInvalida, leerConfig } from '../src/config.js';
+import { SECRETO_TESTS } from './ayudantes/dependencias.js';
+
+// Las variables mínimas para que la configuración sea válida.
+const BASE = { PERSISTENCIA: 'memoria', JWT_SECRETO: SECRETO_TESTS };
+
+// Devuelve el mensaje de error de una configuración inválida.
+function mensajeDeError(entorno: NodeJS.ProcessEnv): string {
+  try {
+    leerConfig(entorno);
+  } catch (error) {
+    expect(error).toBeInstanceOf(ConfiguracionInvalida);
+    return (error as Error).message;
+  }
+  throw new Error('tendría que haber lanzado ConfiguracionInvalida');
+}
+
+describe('leerConfig', () => {
+  it('con lo mínimo usa los valores por defecto', () => {
+    expect(leerConfig(BASE)).toEqual({
+      puerto: 3000,
+      persistencia: 'memoria',
+      databaseUrl: undefined,
+      jwtSecreto: SECRETO_TESTS,
+      jwtDuracionMinutos: 60,
+      plazoApagadoMs: 10_000,
+      endpointLento: false,
+    });
+  });
+
+  it('convierte el texto de las variables en números', () => {
+    const config = leerConfig({
+      ...BASE,
+      PORT: '8080',
+      JWT_DURACION_MINUTOS: '15',
+      PLAZO_APAGADO_MS: '2500',
+    });
+
+    expect(config.puerto).toBe(8080);
+    expect(config.jwtDuracionMinutos).toBe(15);
+    expect(config.plazoApagadoMs).toBe(2500);
+  });
+
+  it('ENDPOINT_LENTO solo se activa con true y rechaza otros valores', () => {
+    expect(leerConfig({ ...BASE, ENDPOINT_LENTO: 'true' }).endpointLento).toBe(true);
+    expect(leerConfig({ ...BASE, ENDPOINT_LENTO: 'false' }).endpointLento).toBe(false);
+    expect(mensajeDeError({ ...BASE, ENDPOINT_LENTO: 'si' })).toContain('ENDPOINT_LENTO');
+  });
+
+  it('con postgres lee DATABASE_URL', () => {
+    const config = leerConfig({ ...BASE, PERSISTENCIA: 'postgres', DATABASE_URL: 'postgres://u:c@localhost/b' });
+
+    expect(config.persistencia).toBe('postgres');
+    expect(config.databaseUrl).toBe('postgres://u:c@localhost/b');
+  });
+
+  it('con postgres y sin DATABASE_URL no arranca', () => {
+    expect(mensajeDeError({ ...BASE, PERSISTENCIA: 'postgres' })).toContain('DATABASE_URL');
+  });
+
+  it('rechaza una PERSISTENCIA desconocida o ausente', () => {
+    expect(mensajeDeError({ ...BASE, PERSISTENCIA: 'mongo' })).toContain('memoria o postgres');
+    expect(mensajeDeError({ JWT_SECRETO: SECRETO_TESTS })).toContain('PERSISTENCIA');
+  });
+
+  it('rechaza un puerto que no es un número entre 1 y 65535', () => {
+    for (const valor of ['abc', '0', '70000', '30.5', '-1']) {
+      expect(mensajeDeError({ ...BASE, PORT: valor }), `PORT=${valor}`).toContain('PORT');
+    }
+  });
+
+  it('rechaza una duración de token que no es un entero positivo', () => {
+    for (const valor of ['0', '-5', '1.5', 'una hora']) {
+      expect(mensajeDeError({ ...BASE, JWT_DURACION_MINUTOS: valor }), valor).toContain('JWT_DURACION_MINUTOS');
+    }
+  });
+
+  it('rechaza un plazo de apagado que no es un entero positivo', () => {
+    expect(mensajeDeError({ ...BASE, PLAZO_APAGADO_MS: '0' })).toContain('PLAZO_APAGADO_MS');
+  });
+
+  it('exige un secreto de JWT de al menos 32 caracteres', () => {
+    expect(mensajeDeError({ PERSISTENCIA: 'memoria' })).toContain('JWT_SECRETO');
+    expect(mensajeDeError({ ...BASE, JWT_SECRETO: 'corto' })).toContain('32 caracteres');
+  });
+
+  it('nunca muestra el valor del secreto en el error', () => {
+    const secretoCorto = 'secreto-que-no-debe-aparecer';
+
+    expect(mensajeDeError({ ...BASE, JWT_SECRETO: secretoCorto })).not.toContain(secretoCorto);
+  });
+
+  it('lista todos los problemas juntos, no solo el primero', () => {
+    const mensaje = mensajeDeError({ PERSISTENCIA: 'mongo', PORT: 'abc', JWT_SECRETO: 'corto' });
+
+    expect(mensaje).toContain('PERSISTENCIA');
+    expect(mensaje).toContain('PORT');
+    expect(mensaje).toContain('JWT_SECRETO');
+  });
+});

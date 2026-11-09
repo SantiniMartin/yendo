@@ -26,6 +26,7 @@ export function dependenciasDePrueba(): Dependencias & { reloj: RelojFijo } {
     notificador: new NotificadorMemoria(),
     pagos: new PagosSimulados(),
     distancias: new DistanciasLineaRecta(),
+    baseLista: async () => true,
     cerrar: async () => {},
   };
 }

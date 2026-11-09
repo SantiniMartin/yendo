@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { migrar } from '../../src/infra/db/migrar.js';
+import { migracionesPendientes, migrar } from '../../src/infra/db/migrar.js';
 
 const url = process.env.TEST_DATABASE_URL;
 if (!url) throw new Error('Falta TEST_DATABASE_URL. Copiá .env.example a .env.');
@@ -75,5 +75,44 @@ describe('migraciones', () => {
     } finally {
       await rm(carpeta, { recursive: true });
     }
+  });
+
+  // migracionesPendientes es lo que usa /ready para saber si el esquema está al día.
+  describe('migracionesPendientes', () => {
+    const pool = new pg.Pool({ connectionString: url });
+
+    afterAll(async () => {
+      await pool.end();
+    });
+
+    it('no hay ninguna cuando todas las migraciones están aplicadas', async () => {
+      expect(await migracionesPendientes(pool)).toEqual([]);
+    });
+
+    it('lista un archivo nuevo que todavía no se aplicó', async () => {
+      const carpeta = await mkdtemp(path.join(tmpdir(), 'migraciones-'));
+      try {
+        await writeFile(path.join(carpeta, '9998_nueva.sql'), 'SELECT 1;');
+
+        expect(await migracionesPendientes(pool, carpeta)).toEqual(['9998_nueva.sql']);
+      } finally {
+        await rm(carpeta, { recursive: true });
+      }
+    });
+
+    it('si la tabla de control no existe, todas están pendientes', async () => {
+      // Un esquema vacío aparte, para no tocar la tabla `migraciones` real:
+      // otros archivos de tests comparten esta base.
+      await cliente.query('CREATE SCHEMA sin_control');
+      const poolSinControl = new pg.Pool({ connectionString: url, options: '-c search_path=sin_control' });
+      try {
+        const pendientes = await migracionesPendientes(poolSinControl);
+
+        expect(pendientes).toContain('0001_postgis_y_usuarios.sql');
+      } finally {
+        await poolSinControl.end();
+        await cliente.query('DROP SCHEMA sin_control');
+      }
+    });
   });
 });

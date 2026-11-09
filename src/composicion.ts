@@ -4,6 +4,7 @@ import type { Distancias } from './dominio/puertos/distancias.js';
 import type { Notificador } from './dominio/puertos/notificador.js';
 import type { Pagos } from './dominio/puertos/pagos.js';
 import { ChoferRepositorioPg } from './infra/db/chofer-repositorio-pg.js';
+import { migracionesPendientes } from './infra/db/migrar.js';
 import { UsuarioRepositorioPg } from './infra/db/usuario-repositorio-pg.js';
 import { DistanciasLineaRecta } from './infra/externos/distancias-linea-recta.js';
 import { ChoferRepositorioMemoria } from './infra/memoria/chofer-repositorio-memoria.js';
@@ -22,6 +23,10 @@ export interface Dependencias extends DependenciasAutenticacion {
   notificador: Notificador;
   pagos: Pagos;
   distancias: Distancias;
+  // Responde si la base contesta y tiene todas las migraciones aplicadas. Sin
+  // base (modo memoria) siempre es true. Nunca lanza un error: si algo falla,
+  // devuelve false. Lo usa /ready.
+  baseLista(): Promise<boolean>;
   // Libera lo que haya que liberar al apagar (el pool de conexiones).
   cerrar(): Promise<void>;
 }
@@ -58,6 +63,7 @@ export function crearDependencias(opciones: OpcionesComposicion): Dependencias {
       ...comunes,
       usuarios,
       choferes: new ChoferRepositorioMemoria(usuarios),
+      baseLista: async () => true,
       cerrar: async () => {},
     };
   }
@@ -65,32 +71,26 @@ export function crearDependencias(opciones: OpcionesComposicion): Dependencias {
   if (!opciones.databaseUrl) {
     throw new Error('La persistencia postgres necesita DATABASE_URL');
   }
-  const pool = new pg.Pool({ connectionString: opciones.databaseUrl });
+  // Si la base no contesta en 2 segundos, falla: así /ready no se queda colgado.
+  const pool = new pg.Pool({ connectionString: opciones.databaseUrl, connectionTimeoutMillis: 2000 });
+  // Si PostgreSQL corta una conexión que estaba sin usar (se reinicia, se
+  // cae), el pool avisa con un evento 'error'. Sin este manejador Node lo
+  // trata como error no capturado y mata el proceso. Acá solo se registra: la
+  // próxima consulta abre una conexión nueva, y mientras tanto /ready da 503.
+  pool.on('error', (error) => {
+    console.error('Se perdió una conexión inactiva con la base:', error.message);
+  });
   return {
     ...comunes,
     usuarios: new UsuarioRepositorioPg(pool),
     choferes: new ChoferRepositorioPg(pool),
+    baseLista: async () => {
+      try {
+        return (await migracionesPendientes(pool)).length === 0;
+      } catch {
+        return false;
+      }
+    },
     cerrar: () => pool.end(),
-  };
-}
-
-// Provisorio: la lectura y validación de variables pasa a la configuración
-// con zod (#3). PERSISTENCIA elige el modo: memoria o postgres.
-export function opcionesDesdeEntorno(entorno: NodeJS.ProcessEnv = process.env): OpcionesComposicion {
-  const persistencia = entorno.PERSISTENCIA;
-  if (!PERSISTENCIAS.includes(persistencia as Persistencia)) {
-    throw new Error(`PERSISTENCIA tiene que ser ${PERSISTENCIAS.join(' o ')} (vino: ${persistencia ?? 'vacía'})`);
-  }
-
-  const jwtDuracionMinutos = Number(entorno.JWT_DURACION_MINUTOS ?? 60);
-  if (!Number.isInteger(jwtDuracionMinutos) || jwtDuracionMinutos <= 0) {
-    throw new Error('JWT_DURACION_MINUTOS tiene que ser un número entero de minutos mayor a cero');
-  }
-
-  return {
-    persistencia: persistencia as Persistencia,
-    databaseUrl: entorno.DATABASE_URL,
-    jwtSecreto: entorno.JWT_SECRETO ?? '',
-    jwtDuracionMinutos,
   };
 }

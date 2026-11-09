@@ -1,7 +1,8 @@
 import { existsSync } from 'node:fs';
 
-// Provisorio: la configuración validada con zod llega con el issue #3.
-// Mientras tanto, los scripts leen .env (si existe) y piden la variable que usan.
+// Los scripts (migrar, seed) no usan src/config.ts: solo necesitan la URL de
+// la base, y la configuración completa les exigiría también el secreto del
+// JWT. Leen .env (si existe) y piden solo la variable que usan.
 export function leerVariable(nombre: string): string {
   if (existsSync('.env')) process.loadEnvFile('.env');
 
