@@ -100,13 +100,19 @@ describe('migraciones', () => {
       }
     });
 
-    // Va último: borra la tabla de control, y los demás tests ya no la necesitan.
     it('si la tabla de control no existe, todas están pendientes', async () => {
-      await cliente.query('DROP TABLE migraciones');
+      // Un esquema vacío aparte, para no tocar la tabla `migraciones` real:
+      // otros archivos de tests comparten esta base.
+      await cliente.query('CREATE SCHEMA sin_control');
+      const poolSinControl = new pg.Pool({ connectionString: url, options: '-c search_path=sin_control' });
+      try {
+        const pendientes = await migracionesPendientes(poolSinControl);
 
-      const pendientes = await migracionesPendientes(pool);
-
-      expect(pendientes).toContain('0001_postgis_y_usuarios.sql');
+        expect(pendientes).toContain('0001_postgis_y_usuarios.sql');
+      } finally {
+        await poolSinControl.end();
+        await cliente.query('DROP SCHEMA sin_control');
+      }
     });
   });
 });

@@ -73,6 +73,13 @@ export function crearDependencias(opciones: OpcionesComposicion): Dependencias {
   }
   // Si la base no contesta en 2 segundos, falla: así /ready no se queda colgado.
   const pool = new pg.Pool({ connectionString: opciones.databaseUrl, connectionTimeoutMillis: 2000 });
+  // Si PostgreSQL corta una conexión que estaba sin usar (se reinicia, se
+  // cae), el pool avisa con un evento 'error'. Sin este manejador Node lo
+  // trata como error no capturado y mata el proceso. Acá solo se registra: la
+  // próxima consulta abre una conexión nueva, y mientras tanto /ready da 503.
+  pool.on('error', (error) => {
+    console.error('Se perdió una conexión inactiva con la base:', error.message);
+  });
   return {
     ...comunes,
     usuarios: new UsuarioRepositorioPg(pool),
