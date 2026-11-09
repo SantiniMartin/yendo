@@ -1,0 +1,46 @@
+// Reglas de autorización por recurso (#13): quién puede ver o hacer qué.
+// Son funciones puras: reciben quién pide y sobre qué recurso, y responden
+// sí o no. Cada endpoint las consulta en el servidor; nunca se confía en que
+// el cliente "no muestre el botón".
+
+import type { Rol } from './usuario.js';
+
+export interface Solicitante {
+  id: string;
+  rol: Rol;
+}
+
+// Operador y admin atienden a los usuarios: ven los datos de todos.
+function esPersonal(solicitante: Solicitante): boolean {
+  return solicitante.rol === 'operador' || solicitante.rol === 'admin';
+}
+
+export function puedeVerUsuario(solicitante: Solicitante, usuarioId: string): boolean {
+  return solicitante.id === usuarioId || esPersonal(solicitante);
+}
+
+export function puedeVerChofer(solicitante: Solicitante, choferId: string): boolean {
+  return solicitante.id === choferId || esPersonal(solicitante);
+}
+
+// Solo el admin: el operador atiende viajes, pero no decide quién maneja.
+export function puedeHabilitarChoferes(solicitante: Solicitante): boolean {
+  return solicitante.rol === 'admin';
+}
+
+export function puedeListarChoferesPendientes(solicitante: Solicitante): boolean {
+  return solicitante.rol === 'admin';
+}
+
+// Un viaje lo ven su pasajero, su chofer asignado y el personal. Lo usan los
+// endpoints de viajes cuando existan (#15, #16).
+export function puedeVerViaje(
+  solicitante: Solicitante,
+  viaje: { pasajeroId: string; choferId: string | null },
+): boolean {
+  return (
+    solicitante.id === viaje.pasajeroId ||
+    (viaje.choferId !== null && solicitante.id === viaje.choferId) ||
+    esPersonal(solicitante)
+  );
+}

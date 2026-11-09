@@ -1,0 +1,31 @@
+import type { Dependencias } from '../../src/composicion.js';
+import { DistanciasLineaRecta } from '../../src/infra/externos/distancias-linea-recta.js';
+import { ChoferRepositorioMemoria } from '../../src/infra/memoria/chofer-repositorio-memoria.js';
+import { ContrasenasFalsas } from '../../src/infra/memoria/contrasenas-falsas.js';
+import { NotificadorMemoria } from '../../src/infra/memoria/notificador-memoria.js';
+import { PagosSimulados } from '../../src/infra/memoria/pagos-simulados.js';
+import { RelojFijo } from '../../src/infra/memoria/reloj-fijo.js';
+import { UsuarioRepositorioMemoria } from '../../src/infra/memoria/usuario-repositorio-memoria.js';
+import { TokensJwt } from '../../src/infra/seguridad/tokens-jwt.js';
+
+export const SECRETO_TESTS = 'secreto-solo-para-tests-de-32-caracteres-o-mas';
+export const DURACION_TOKEN_MINUTOS = 60;
+
+// Dependencias en memoria para los tests: contraseñas falsas (instantáneas)
+// y un reloj fijo, que se puede adelantar para probar el vencimiento.
+// Los tokens son los reales: firmar y verificar un JWT es rápido.
+export function dependenciasDePrueba(): Dependencias & { reloj: RelojFijo } {
+  const reloj = new RelojFijo(new Date('2026-11-06T12:00:00Z'));
+  const usuarios = new UsuarioRepositorioMemoria(reloj);
+  return {
+    reloj,
+    usuarios,
+    choferes: new ChoferRepositorioMemoria(usuarios),
+    contrasenas: new ContrasenasFalsas(),
+    tokens: new TokensJwt(SECRETO_TESTS, DURACION_TOKEN_MINUTOS, reloj),
+    notificador: new NotificadorMemoria(),
+    pagos: new PagosSimulados(),
+    distancias: new DistanciasLineaRecta(),
+    cerrar: async () => {},
+  };
+}

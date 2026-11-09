@@ -10,9 +10,9 @@ En la columna **Estado**, "en código" significa que ya existe en `src/dominio/`
 
 | Entidad | Qué representa | Datos principales | Estado |
 | --- | --- | --- | --- |
-| **Usuario** | Cualquier persona que entra al sistema. | id, email (único sin importar mayúsculas), nombre, hash de la contraseña, rol (`pasajero`, `chofer`, `operador`, `admin`), fecha de alta | En código (`usuario.ts`, #7). Registro y login en #12. |
-| **Chofer** | Un usuario con rol `chofer` y los datos que hacen falta para manejar. | usuario, si está disponible o no, viaje activo (si tiene uno) | Planificado (#16, #19) |
-| **Vehículo** | El auto con el que trabaja un chofer. | id, chofer, patente (única), marca, modelo, color | Planificado: no tiene issue propia, se suma al registro de choferes (#12) |
+| **Usuario** | Cualquier persona que entra al sistema. | id, email (único sin importar mayúsculas), nombre, hash de la contraseña, rol (`pasajero`, `chofer`, `operador`, `admin`), fecha de alta | En código (`usuario.ts`, #7). Registro y login en `autenticacion.ts` (#12). |
+| **Chofer** | Un usuario con rol `chofer` y los datos que hacen falta para manejar. | usuario, vehículo, si está habilitado y desde cuándo, si está disponible o no, viaje activo (si tiene uno) | En código usuario, vehículo y habilitación (`chofer.ts`, #12). Disponibilidad y viaje activo en #16 y #19. |
+| **Vehículo** | El auto con el que trabaja un chofer. | id, chofer, patente (única), marca, modelo, color | En código (`chofer.ts`, #12). Se carga al registrar al chofer. |
 | **Viaje** | Un pedido de un pasajero para ir de un punto a otro. | id, pasajero, chofer asignado, origen, destino, tarifa estimada, tarifa final, estado, historial | En código el estado y el historial (`viaje.ts`, #14). El resto en #15, #16 y #27. |
 | **CambioDeEstado** | Una entrada del historial de un viaje. | desde, hacia, actor, fecha, motivo | En código (`viaje.ts`, #14) |
 | **Oferta** | El ofrecimiento de un viaje a un chofer cercano, que vence si no responde. | id, viaje, chofer, fecha de vencimiento, respuesta (aceptada, rechazada, vencida) | Planificado (#20) |
