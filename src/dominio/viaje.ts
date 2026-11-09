@@ -2,6 +2,9 @@
 // Es dominio puro: no conoce Express ni la base de datos, así que todas las
 // reglas se prueban sin levantar nada (tests/dominio/viaje.test.ts).
 
+import { ChoferNoDisponible, ChoferNoHabilitado } from './chofer.js';
+import type { Punto } from './puertos/distancias.js';
+
 // Los ocho estados que pide el enunciado.
 export type EstadoViaje =
   | 'solicitado'
@@ -27,12 +30,23 @@ export interface CambioDeEstado {
   motivo: string | null;
 }
 
-// Por ahora el viaje tiene solo lo que usa la máquina de estados. Origen,
-// destino, tarifa y chofer asignado se suman en #15 y #16.
+// La tarifa se suma en #15.
 export interface Viaje {
   id: string;
+  pasajeroId: string;
+  // null hasta que un chofer lo acepta (#16). Una vez asignado no cambia.
+  choferId: string | null;
+  origen: Punto;
+  destino: Punto;
   estado: EstadoViaje;
   historial: CambioDeEstado[];
+}
+
+export interface DatosViajeNuevo {
+  id: string;
+  pasajeroId: string;
+  origen: Punto;
+  destino: Punto;
 }
 
 // Una fila de la tabla de transiciones: desde qué estado, hacia cuál y
@@ -77,8 +91,16 @@ const ESTADOS_FINALES: EstadoViaje[] = [
 // Llegar a estos estados exige un motivo escrito: son las cancelaciones.
 const ESTADOS_CON_MOTIVO: EstadoViaje[] = ['cancelado_por_pasajero', 'cancelado_por_chofer'];
 
+// Un chofer con un viaje en alguno de estos estados está ocupado: no puede
+// aceptar otro (invariante 5).
+export const ESTADOS_ACTIVOS: EstadoViaje[] = ['asignado', 'chofer_en_camino', 'en_curso'];
+
 export function esEstadoFinal(estado: EstadoViaje): boolean {
   return ESTADOS_FINALES.includes(estado);
+}
+
+export function esEstadoActivo(estado: EstadoViaje): boolean {
+  return ESTADOS_ACTIVOS.includes(estado);
 }
 
 // Responde si `actor` puede llevar un viaje del estado `desde` al `hacia`,
@@ -92,9 +114,9 @@ export function puedeCambiar(desde: EstadoViaje, hacia: EstadoViaje, actor: Acto
   return false;
 }
 
-// Un viaje recién pedido: arranca en 'solicitado' y sin historial.
-export function crearViaje(id: string): Viaje {
-  return { id, estado: 'solicitado', historial: [] };
+// Un viaje recién pedido: arranca en 'solicitado', sin chofer y sin historial.
+export function crearViaje(datos: DatosViajeNuevo): Viaje {
+  return { ...datos, choferId: null, estado: 'solicitado', historial: [] };
 }
 
 export interface PedidoDeCambio {
@@ -128,6 +150,40 @@ export function cambiarEstado(viaje: Viaje, pedido: PedidoDeCambio): Viaje {
   };
 
   return { ...viaje, estado: pedido.hacia, historial: [...viaje.historial, cambio] };
+}
+
+// Lo que hace falta saber del chofer para decidir si puede aceptar. Los
+// repositorios lo leen con el chofer bloqueado, así no cambia en el medio.
+export interface ChoferQueAcepta {
+  id: string;
+  habilitado: boolean;
+  disponible: boolean;
+  tieneViajeActivo: boolean;
+}
+
+// La regla de la aceptación (#16): el viaje tiene que seguir solicitado y el
+// chofer, habilitado, disponible y libre. Es pura: no sabe de bloqueos. Que
+// dos aceptaciones simultáneas no pasen las dos lo garantiza el repositorio,
+// que la llama con el viaje y el chofer bloqueados (ADR-004).
+export function asignarChofer(viaje: Viaje, chofer: ChoferQueAcepta, fecha: Date): Viaje {
+  if (viaje.estado !== 'solicitado') throw new ViajeNoDisponible(viaje.id, viaje.estado);
+  if (!chofer.habilitado) throw new ChoferNoHabilitado(chofer.id);
+  if (!chofer.disponible || chofer.tieneViajeActivo) throw new ChoferNoDisponible(chofer.id);
+
+  const asignado = cambiarEstado(viaje, { hacia: 'asignado', actor: 'chofer', fecha });
+  return { ...asignado, choferId: chofer.id };
+}
+
+// El viaje ya no se puede aceptar: lo tomó otro chofer o se canceló. Es la
+// respuesta que recibe el que pierde la carrera.
+export class ViajeNoDisponible extends Error {
+  estado: EstadoViaje;
+
+  constructor(viajeId: string, estado: EstadoViaje) {
+    super(`El viaje ${viajeId} ya no se puede aceptar: está en ${estado}`);
+    this.name = 'ViajeNoDisponible';
+    this.estado = estado;
+  }
 }
 
 // Se lanza cuando la tabla no permite el cambio. La capa web lo traduce a

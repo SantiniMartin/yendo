@@ -11,6 +11,9 @@ export interface ChoferRepositorio {
   // Devuelve null si no existe. Habilitar a uno ya habilitado no cambia la
   // fecha original.
   habilitar(usuarioId: string, fecha: Date): Promise<Chofer | null>;
+  // Devuelve null si no existe. Lanza ChoferNoHabilitado si se pide
+  // disponible = true para uno que todavía no está habilitado.
+  cambiarDisponibilidad(usuarioId: string, disponible: boolean): Promise<Chofer | null>;
 }
 
 export class PatenteYaRegistrada extends Error {

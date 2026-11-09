@@ -29,6 +29,13 @@ const ACTORES: Actor[] = ['pasajero', 'chofer', 'operador', 'sistema'];
 // Una fecha fija: así los resultados no dependen de la hora en que corre el test.
 const FECHA = new Date('2026-11-05T10:00:00Z');
 
+const NUEVO = {
+  id: 'v1',
+  pasajeroId: 'p1',
+  origen: { lat: -34.6037, lng: -58.3816 },
+  destino: { lat: -34.5986, lng: -58.4202 },
+};
+
 // Las transiciones válidas escritas a mano, separadas de la tabla del código.
 // Si alguien cambia la tabla de src/dominio/viaje.ts sin querer, estos
 // tests fallan.
@@ -71,7 +78,7 @@ function combinacionesInvalidas(): [EstadoViaje, EstadoViaje, Actor][] {
 
 // Arma un viaje que ya está en el estado pedido, para probar desde ahí.
 function viajeEn(estado: EstadoViaje): Viaje {
-  return { ...crearViaje('v1'), estado };
+  return { ...crearViaje(NUEVO), estado };
 }
 
 // Las cancelaciones piden motivo; el resto de los cambios no.
@@ -82,7 +89,7 @@ function esCancelacion(estado: EstadoViaje): boolean {
 // Un viaje nuevo siempre arranca igual.
 describe('crearViaje', () => {
   it('arranca en solicitado y sin historial', () => {
-    const viaje = crearViaje('v1');
+    const viaje = crearViaje(NUEVO);
 
     expect(viaje.estado).toBe('solicitado');
     expect(viaje.historial).toEqual([]);
@@ -201,7 +208,7 @@ describe('historial', () => {
       new Date('2026-11-05T10:35:00Z'),
     ];
 
-    let viaje = crearViaje('v1');
+    let viaje = crearViaje(NUEVO);
     viaje = cambiarEstado(viaje, { hacia: 'asignado', actor: 'chofer', fecha: fechas[0]! });
     viaje = cambiarEstado(viaje, { hacia: 'chofer_en_camino', actor: 'chofer', fecha: fechas[1]! });
     viaje = cambiarEstado(viaje, { hacia: 'en_curso', actor: 'chofer', fecha: fechas[2]! });
@@ -217,7 +224,7 @@ describe('historial', () => {
   });
 
   it('no modifica el viaje que recibe: devuelve uno nuevo', () => {
-    const original = crearViaje('v1');
+    const original = crearViaje(NUEVO);
 
     const cambiado = cambiarEstado(original, { hacia: 'asignado', actor: 'chofer', fecha: FECHA });
 
