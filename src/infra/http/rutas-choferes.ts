@@ -1,17 +1,20 @@
 import { Router } from 'express';
 import { habilitarChofer, type DependenciasAutenticacion } from '../../dominio/autenticacion.js';
 import {
+  puedeCambiarDisponibilidad,
   puedeHabilitarChoferes,
   puedeListarChoferesPendientes,
   puedeVerChofer,
 } from '../../dominio/autorizacion.js';
+import { cambiarDisponibilidad, type DependenciasViajes } from '../../dominio/operaciones-viaje.js';
 import { autenticar, usuarioAutenticado } from './autenticacion.js';
 import { responderError } from './errores.js';
+import { esquemaDisponibilidad } from './esquemas.js';
 import { choferPublico } from './respuestas.js';
 
 const SIN_PERMISO = 'No tenés permiso para esta operación';
 
-export function rutasChoferes(deps: DependenciasAutenticacion): Router {
+export function rutasChoferes(deps: DependenciasAutenticacion & DependenciasViajes): Router {
   const rutas = Router();
   rutas.use(autenticar(deps));
 
@@ -40,6 +43,20 @@ export function rutasChoferes(deps: DependenciasAutenticacion): Router {
       return responderError(res, 403, 'sin_permiso', SIN_PERMISO);
     }
     res.json(choferPublico(await habilitarChofer(deps, req.params.id)));
+  });
+
+  rutas.put('/:id/disponibilidad', async (req, res) => {
+    const solicitante = usuarioAutenticado(res);
+    if (!puedeCambiarDisponibilidad(solicitante, req.params.id)) {
+      // El personal puede ver al chofer, pero no decidir por él: 403. Para el
+      // resto es un recurso ajeno: 404.
+      return puedeVerChofer(solicitante, req.params.id)
+        ? responderError(res, 403, 'sin_permiso', SIN_PERMISO)
+        : responderError(res, 404, 'no_encontrado', 'No encontrado');
+    }
+
+    const { disponible } = esquemaDisponibilidad.parse(req.body);
+    res.json(choferPublico(await cambiarDisponibilidad(deps, req.params.id, disponible)));
   });
 
   return rutas;

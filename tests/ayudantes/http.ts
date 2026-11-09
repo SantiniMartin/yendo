@@ -1,6 +1,7 @@
 import request from 'supertest';
 import { crearApp } from '../../src/app.js';
 import type { Usuario } from '../../src/dominio/usuario.js';
+import type { Viaje } from '../../src/dominio/viaje.js';
 import { dependenciasDePrueba } from './dependencias.js';
 
 export const CONTRASENA = 'clave-de-prueba';
@@ -35,15 +36,29 @@ export function appDePrueba() {
     return { usuario, token: await login(email) };
   }
 
-  async function crearChofer(): Promise<Sesion> {
+  // listo: habilitado y disponible, en condiciones de aceptar viajes.
+  async function crearChofer({ listo = false } = {}): Promise<Sesion> {
     const numero = ++siguiente;
     const email = `chofer${numero}@yendo.test`;
     const { usuario } = await deps.choferes.registrar(
       { email, nombre: `chofer ${numero}`, passwordHash: await deps.contrasenas.hashear(CONTRASENA), rol: 'chofer' },
       { patente: `AA${String(numero).padStart(3, '0')}BB`, marca: 'Fiat', modelo: 'Cronos', color: 'Gris' },
     );
+    if (listo) {
+      await deps.choferes.habilitar(usuario.id, deps.reloj.ahora());
+      await deps.choferes.cambiarDisponibilidad(usuario.id, true);
+    }
     return { usuario, token: await login(email) };
   }
 
-  return { app, deps, crearUsuario, crearChofer };
+  // Directo en el repositorio, hasta que exista POST /viajes (#15).
+  async function crearViaje(pasajero: Sesion): Promise<Viaje> {
+    return deps.viajes.crear({
+      pasajeroId: pasajero.usuario.id,
+      origen: { lat: -34.6037, lng: -58.3816 },
+      destino: { lat: -34.5986, lng: -58.4202 },
+    });
+  }
+
+  return { app, deps, crearUsuario, crearChofer, crearViaje };
 }
