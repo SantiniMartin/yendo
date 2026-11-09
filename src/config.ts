@@ -1,0 +1,85 @@
+import { z } from 'zod';
+import { PERSISTENCIAS, type Persistencia } from './composicion.js';
+
+// La configuración del servidor, leída y validada una sola vez al arrancar.
+// Si falta algo o está mal, el servidor no arranca y dice qué variable arreglar:
+// es mejor fallar al arrancar que descubrir el problema con el primer pedido.
+
+// Lo que el resto del código recibe: ya validado y con los tipos correctos
+// (las variables de entorno siempre llegan como texto).
+export interface Config {
+  puerto: number;
+  persistencia: Persistencia;
+  // Obligatoria cuando la persistencia es postgres.
+  databaseUrl?: string;
+  jwtSecreto: string;
+  jwtDuracionMinutos: number;
+  // Cuánto se espera a que terminen los pedidos en curso al apagar (#4).
+  plazoApagadoMs: number;
+  // Activa GET /pruebas/lento, solo para demostrar el apagado ordenado (#4).
+  endpointLento: boolean;
+}
+
+// El esquema describe cada variable: su tipo, sus límites y su valor por
+// defecto. z.coerce.number() convierte el texto "3000" en el número 3000.
+const esquema = z
+  .object({
+    PORT: z.coerce
+      .number({ error: 'tiene que ser un número' })
+      .int('tiene que ser un número entero')
+      .min(1, 'tiene que estar entre 1 y 65535')
+      .max(65535, 'tiene que estar entre 1 y 65535')
+      .default(3000),
+    PERSISTENCIA: z.enum(PERSISTENCIAS, { error: `tiene que ser ${PERSISTENCIAS.join(' o ')}` }),
+    DATABASE_URL: z.string().min(1).optional(),
+    // No se muestra nunca el valor del secreto en los errores.
+    JWT_SECRETO: z
+      .string({ error: 'falta definirla' })
+      .min(32, 'tiene que tener al menos 32 caracteres'),
+    JWT_DURACION_MINUTOS: z.coerce
+      .number({ error: 'tiene que ser un número' })
+      .int('tiene que ser un número entero de minutos')
+      .positive('tiene que ser mayor a cero')
+      .default(60),
+    PLAZO_APAGADO_MS: z.coerce
+      .number({ error: 'tiene que ser un número' })
+      .int('tiene que ser un número entero de milisegundos')
+      .positive('tiene que ser mayor a cero')
+      .default(10_000),
+    // Las variables llegan como texto: solo "true" lo activa.
+    ENDPOINT_LENTO: z.enum(['true', 'false'], { error: 'tiene que ser true o false' }).default('false'),
+  })
+  // Una regla que mira dos variables a la vez.
+  .refine((datos) => datos.PERSISTENCIA !== 'postgres' || datos.DATABASE_URL !== undefined, {
+    path: ['DATABASE_URL'],
+    error: 'es obligatoria cuando PERSISTENCIA es postgres',
+  });
+
+// Se lanza cuando la configuración no es válida. El mensaje lista todas las
+// variables con problemas, no solo la primera.
+export class ConfiguracionInvalida extends Error {
+  constructor(problemas: string[]) {
+    super(`La configuración no es válida:\n${problemas.map((p) => `  - ${p}`).join('\n')}`);
+    this.name = 'ConfiguracionInvalida';
+  }
+}
+
+// Recibe las variables de entorno como parámetro (por defecto, las del
+// proceso): así los tests le pasan las que quieran sin tocar process.env.
+export function leerConfig(entorno: NodeJS.ProcessEnv = process.env): Config {
+  const resultado = esquema.safeParse(entorno);
+  if (!resultado.success) {
+    throw new ConfiguracionInvalida(resultado.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`));
+  }
+
+  const datos = resultado.data;
+  return {
+    puerto: datos.PORT,
+    persistencia: datos.PERSISTENCIA,
+    databaseUrl: datos.DATABASE_URL,
+    jwtSecreto: datos.JWT_SECRETO,
+    jwtDuracionMinutos: datos.JWT_DURACION_MINUTOS,
+    plazoApagadoMs: datos.PLAZO_APAGADO_MS,
+    endpointLento: datos.ENDPOINT_LENTO === 'true',
+  };
+}

@@ -1,0 +1,34 @@
+import request from 'supertest';
+import { describe, expect, it } from 'vitest';
+import { crearApp } from '../src/app.js';
+import { dependenciasDePrueba } from './ayudantes/dependencias.js';
+
+describe('GET /pruebas/lento', () => {
+  it('no existe si no se activa ENDPOINT_LENTO', async () => {
+    const respuesta = await request(crearApp(dependenciasDePrueba())).get('/pruebas/lento?ms=0');
+
+    expect(respuesta.status).toBe(404);
+  });
+
+  it('activado, tarda lo que se le pide en responder', async () => {
+    const app = crearApp(dependenciasDePrueba(), { endpointLento: true });
+    const antes = Date.now();
+
+    const respuesta = await request(app).get('/pruebas/lento?ms=100');
+
+    expect(respuesta.status).toBe(200);
+    expect(respuesta.body).toEqual({ esperadoMs: 100 });
+    // Margen de 10 ms: el temporizador puede adelantarse un poco.
+    expect(Date.now() - antes).toBeGreaterThanOrEqual(90);
+  });
+
+  it('rechaza una espera que no es un entero entre 0 y 30000', async () => {
+    const app = crearApp(dependenciasDePrueba(), { endpointLento: true });
+
+    for (const ms of ['-1', 'abc', '1.5', '30001']) {
+      const respuesta = await request(app).get(`/pruebas/lento?ms=${ms}`);
+
+      expect(respuesta.status, `ms=${ms}`).toBe(400);
+    }
+  });
+});
