@@ -11,9 +11,9 @@ En la columna **Estado**, "en código" significa que ya existe en `src/dominio/`
 | Entidad | Qué representa | Datos principales | Estado |
 | --- | --- | --- | --- |
 | **Usuario** | Cualquier persona que entra al sistema. | id, email (único sin importar mayúsculas), nombre, hash de la contraseña, rol (`pasajero`, `chofer`, `operador`, `admin`), fecha de alta | En código (`usuario.ts`, #7). Registro y login en `autenticacion.ts` (#12). |
-| **Chofer** | Un usuario con rol `chofer` y los datos que hacen falta para manejar. | usuario, vehículo, si está habilitado y desde cuándo, si está disponible o no, viaje activo (si tiene uno) | En código usuario, vehículo y habilitación (`chofer.ts`, #12). Disponibilidad y viaje activo en #16 y #19. |
+| **Chofer** | Un usuario con rol `chofer` y los datos que hacen falta para manejar. | usuario, vehículo, si está habilitado y desde cuándo, si está disponible o no | En código (`chofer.ts`, #12 y #16). "Ocupado" no se guarda: se deduce de tener un viaje activo (ADR-004). Ubicación en #19. |
 | **Vehículo** | El auto con el que trabaja un chofer. | id, chofer, patente (única), marca, modelo, color | En código (`chofer.ts`, #12). Se carga al registrar al chofer. |
-| **Viaje** | Un pedido de un pasajero para ir de un punto a otro. | id, pasajero, chofer asignado, origen, destino, tarifa estimada, tarifa final, estado, historial | En código el estado y el historial (`viaje.ts`, #14). El resto en #15, #16 y #27. |
+| **Viaje** | Un pedido de un pasajero para ir de un punto a otro. | id, pasajero, chofer asignado, origen, destino, tarifa estimada, tarifa final, estado, historial | En código todo menos las tarifas (`viaje.ts`, #14 y #16; tabla `viajes`). Tarifas en #15 y #27. |
 | **CambioDeEstado** | Una entrada del historial de un viaje. | desde, hacia, actor, fecha, motivo | En código (`viaje.ts`, #14) |
 | **Oferta** | El ofrecimiento de un viaje a un chofer cercano, que vence si no responde. | id, viaje, chofer, fecha de vencimiento, respuesta (aceptada, rechazada, vencida) | Planificado (#20) |
 | **Ubicación** | La posición de un chofer en un momento dado. | chofer, punto geográfico (`geography`), fecha | Planificado (#19). Retención en #22. |
@@ -28,8 +28,8 @@ Son reglas que el sistema nunca puede romper, pase lo que pase. Cada una dice d�
 | 1 | Un viaje solo cambia de estado siguiendo la tabla de transiciones de abajo, y solo si lo pide el actor permitido. | Dominio: `cambiarEstado` en `viaje.ts` | #14 |
 | 2 | El historial de un viaje solo crece: una entrada no se edita ni se borra. | Dominio: `cambiarEstado` devuelve un viaje nuevo con una entrada más | #14 |
 | 3 | Toda cancelación lleva un motivo escrito. | Dominio: error `MotivoObligatorio` | #14 |
-| 4 | Un viaje tiene como mucho un chofer asignado. | Base: transacción con `SELECT ... FOR UPDATE` en orden fijo (ADR-002) | #16, #17 |
-| 5 | Un chofer tiene como mucho un viaje activo (asignado, chofer en camino o en curso). | Base: el mismo bloqueo que la invariante 4 | #16, #17 |
+| 4 | Un viaje tiene como mucho un chofer asignado. | Dominio (`asignarChofer`) + base: transacción con `SELECT ... FOR UPDATE`, viaje y después chofer (ADR-004) | #16, #17 |
+| 5 | Un chofer tiene como mucho un viaje activo (asignado, chofer en camino o en curso). | El mismo bloqueo, y el índice único parcial `viajes_un_activo_por_chofer` como segunda línea | #16, #17 |
 | 6 | El email de un usuario es único, sin importar mayúsculas. | Base: índice único sobre `lower(email)` | #2, #12 |
 | 7 | La tarifa se calcula en un solo lugar del código. | Dominio: función única de tarifa | #15, #27 |
 | 8 | Una oferta vencida ya no se puede aceptar, y el vencimiento lo decide el servidor. | Dominio + reloj del servidor (puerto `Reloj`) | #20 |
@@ -93,4 +93,5 @@ Es la misma tabla que `TRANSICIONES` en `src/dominio/viaje.ts`. Cualquier cambio
   - Prueba las 17 combinaciones válidas (estado de origen, estado de destino, actor), escritas a mano.
   - Prueba las 239 combinaciones inválidas.
   - Revisa los motivos de cancelación y el historial.
-- **Invariantes 4 y 5:** se prueban con tests concurrentes contra PostgreSQL en #17.
+- **Aceptación:** `tests/dominio/asignacion.test.ts` prueba la regla sin base.
+- **Invariantes 4 y 5:** `tests/integracion/concurrencia.test.ts` (#17) las prueba con aceptaciones simultáneas contra PostgreSQL. Ver [viajes.md](viajes.md).
