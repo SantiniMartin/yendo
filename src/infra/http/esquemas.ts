@@ -42,3 +42,11 @@ export const esquemaLogin = z.strictObject({
   email: z.string().max(254),
   contrasena: z.string().max(128),
 });
+
+export const esquemaDisponibilidad = z.strictObject({
+  disponible: z.boolean(),
+});
+
+export const esquemaCancelacion = z.strictObject({
+  motivo: texto(500),
+});

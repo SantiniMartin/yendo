@@ -1,15 +1,24 @@
-// Código de PostgreSQL para "violación de restricción única".
+// Códigos de PostgreSQL para "violación de restricción única" y "de CHECK".
 const VIOLACION_UNICA = '23505';
+const VIOLACION_CHECK = '23514';
 
-export function esViolacionUnica(error: unknown, restriccion: string): boolean {
+function esViolacion(error: unknown, codigo: string, restriccion: string): boolean {
   return (
     typeof error === 'object' &&
     error !== null &&
     'code' in error &&
-    error.code === VIOLACION_UNICA &&
+    error.code === codigo &&
     'constraint' in error &&
     error.constraint === restriccion
   );
+}
+
+export function esViolacionUnica(error: unknown, restriccion: string): boolean {
+  return esViolacion(error, VIOLACION_UNICA, restriccion);
+}
+
+export function esViolacionCheck(error: unknown, restriccion: string): boolean {
+  return esViolacion(error, VIOLACION_CHECK, restriccion);
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

@@ -3,13 +3,16 @@ import { afterAll, beforeAll } from 'vitest';
 import { ChoferRepositorioPg } from '../../src/infra/db/chofer-repositorio-pg.js';
 import { migrar } from '../../src/infra/db/migrar.js';
 import { UsuarioRepositorioPg } from '../../src/infra/db/usuario-repositorio-pg.js';
+import { ViajeRepositorioPg } from '../../src/infra/db/viaje-repositorio-pg.js';
 import { probarContratoChoferRepositorio } from '../contratos/chofer-repositorio.js';
 import { probarContratoUsuarioRepositorio } from '../contratos/usuario-repositorio.js';
+import { probarContratoViajeRepositorio } from '../contratos/viaje-repositorio.js';
 
 const url = process.env.TEST_DATABASE_URL;
 if (!url) throw new Error('Falta TEST_DATABASE_URL. Copiá .env.example a .env.');
 
-const pool = new pg.Pool({ connectionString: url });
+// max 10: el test de aceptaciones simultáneas abre una conexión por chofer.
+const pool = new pg.Pool({ connectionString: url, max: 10 });
 
 beforeAll(async () => {
   const cliente = await pool.connect();
@@ -24,7 +27,7 @@ afterAll(async () => {
   await pool.end();
 });
 
-// CASCADE: vacía también choferes y vehículos, que dependen de usuarios.
+// CASCADE: vacía también choferes, vehículos y viajes, que dependen de usuarios.
 async function vaciar() {
   await pool.query('TRUNCATE usuarios CASCADE');
 }
@@ -37,4 +40,13 @@ probarContratoUsuarioRepositorio('PostgreSQL', async () => {
 probarContratoChoferRepositorio('PostgreSQL', async () => {
   await vaciar();
   return { choferes: new ChoferRepositorioPg(pool), usuarios: new UsuarioRepositorioPg(pool) };
+});
+
+probarContratoViajeRepositorio('PostgreSQL', async () => {
+  await vaciar();
+  return {
+    viajes: new ViajeRepositorioPg(pool),
+    choferes: new ChoferRepositorioPg(pool),
+    usuarios: new UsuarioRepositorioPg(pool),
+  };
 });

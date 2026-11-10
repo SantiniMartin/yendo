@@ -4,14 +4,22 @@ import { NotificadorMemoria } from '../../src/infra/memoria/notificador-memoria.
 import { PagosSimulados } from '../../src/infra/memoria/pagos-simulados.js';
 import { RelojFijo } from '../../src/infra/memoria/reloj-fijo.js';
 import { UsuarioRepositorioMemoria } from '../../src/infra/memoria/usuario-repositorio-memoria.js';
+import { ViajeRepositorioMemoria } from '../../src/infra/memoria/viaje-repositorio-memoria.js';
 import { probarContratoChoferRepositorio } from '../contratos/chofer-repositorio.js';
 import { probarContratoUsuarioRepositorio } from '../contratos/usuario-repositorio.js';
+import { probarContratoViajeRepositorio } from '../contratos/viaje-repositorio.js';
 
 probarContratoUsuarioRepositorio('memoria', async () => new UsuarioRepositorioMemoria());
 
 probarContratoChoferRepositorio('memoria', async () => {
   const usuarios = new UsuarioRepositorioMemoria();
   return { usuarios, choferes: new ChoferRepositorioMemoria(usuarios) };
+});
+
+probarContratoViajeRepositorio('memoria', async () => {
+  const usuarios = new UsuarioRepositorioMemoria();
+  const choferes = new ChoferRepositorioMemoria(usuarios);
+  return { usuarios, choferes, viajes: new ViajeRepositorioMemoria(choferes) };
 });
 
 describe('RelojFijo', () => {

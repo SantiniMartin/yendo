@@ -6,6 +6,7 @@ import { rutasPruebas } from './infra/http/rutas-pruebas.js';
 import { rutasChoferes } from './infra/http/rutas-choferes.js';
 import { rutasSalud } from './infra/http/rutas-salud.js';
 import { rutasUsuarios } from './infra/http/rutas-usuarios.js';
+import { rutasViajes } from './infra/http/rutas-viajes.js';
 
 // Arma la aplicación sin ponerla a escuchar: así los tests la usan
 // directamente con supertest, sin abrir un puerto.
@@ -29,6 +30,7 @@ export function crearApp(dependencias: Dependencias, opciones: OpcionesApp = {})
   app.use('/auth', rutasAuth(dependencias));
   app.use('/usuarios', rutasUsuarios(dependencias));
   app.use('/choferes', rutasChoferes(dependencias));
+  app.use('/viajes', rutasViajes(dependencias));
 
   // Último: recibe los errores de todas las rutas.
   app.use(manejarErrores);

@@ -27,17 +27,19 @@ Todos tienen la contraseña `yendo1234`.
 | Rol | Email |
 |---|---|
 | pasajero | pasajero@yendo.test |
-| chofer (habilitado) | chofer@yendo.test |
+| chofer (habilitado y disponible) | chofer@yendo.test |
 | chofer (pendiente de habilitación) | chofer.pendiente@yendo.test |
 | operador | operador@yendo.test |
 | admin | admin@yendo.test |
+
+Además deja un viaje solicitado por `pasajero@yendo.test`, con id `6f1c2a54-8d3e-4b7a-9c10-2e5f7a8b9c01`, para probar la aceptación.
 
 ## Roles y permisos
 
 | Rol | Cómo se crea | Qué puede hacer |
 |---|---|---|
-| **pasajero** | Se registra solo (`POST /auth/registro`) | Ver sus propios datos. Pedir y seguir sus viajes (#15). |
-| **chofer** | Se registra solo, con su vehículo. Queda pendiente hasta que un admin lo habilita | Ver sus propios datos y su vehículo. Una vez habilitado, aceptar viajes (#16). |
+| **pasajero** | Se registra solo (`POST /auth/registro`) | Ver sus propios datos y sus viajes. Cancelar sus viajes con motivo. Pedir viajes (#15). |
+| **chofer** | Se registra solo, con su vehículo. Queda pendiente hasta que un admin lo habilita | Ver sus propios datos y su vehículo. Una vez habilitado, ponerse disponible y aceptar viajes. |
 | **operador** | Seed (no se puede registrar por la API) | Ver los datos de cualquier usuario, chofer y viaje. Cancelar viajes con motivo (#14). |
 | **admin** | Seed (no se puede registrar por la API) | Todo lo del operador, más listar los choferes pendientes y habilitarlos. |
 
@@ -56,6 +58,12 @@ Todas las rutas, salvo registro, login, `/health` y `/ready`, piden `Authorizati
 | GET | `/choferes/:id` | El mismo chofer, operador, admin | Datos del chofer y su vehículo |
 | GET | `/choferes/pendientes` | admin | Choferes que esperan habilitación |
 | POST | `/choferes/:id/habilitar` | admin | Habilita a un chofer |
+| PUT | `/choferes/:id/disponibilidad` | El mismo chofer | `{ "disponible": true }` para empezar a recibir viajes |
+| GET | `/viajes/:id` | Su pasajero, su chofer, operador, admin | Datos del viaje y su historial |
+| POST | `/viajes/:id/aceptar` | chofer habilitado y disponible | Se asigna el viaje. Si otro chofer ganó: 409 |
+| POST | `/viajes/:id/cancelar` | El pasajero del viaje | `{ "motivo": "..." }` |
+
+Cómo funciona la aceptación sin doble asignación y cómo seguir con los viajes: [docs/viajes.md](docs/viajes.md).
 | GET | `/health` | Cualquiera | El proceso está vivo (200) |
 | GET | `/ready` | Cualquiera | Puede atender pedidos: la base contesta y las migraciones están aplicadas (200), o está cerrando o sin base lista (503) |
 
@@ -65,6 +73,9 @@ Ejemplo:
 curl -X POST localhost:3000/auth/login -H 'Content-Type: application/json' \
   -d '{"email":"admin@yendo.test","contrasena":"yendo1234"}'
 curl localhost:3000/choferes/pendientes -H 'Authorization: Bearer <token>'
+
+# El seed deja un viaje solicitado: logueado como chofer@yendo.test, aceptarlo
+curl -X POST localhost:3000/viajes/6f1c2a54-8d3e-4b7a-9c10-2e5f7a8b9c01/aceptar -H 'Authorization: Bearer <token>'
 ```
 
 `JWT_SECRETO` en `.env` tiene que ser un valor propio de al menos 32 caracteres: el de `.env.example` es solo un ejemplo.
@@ -109,3 +120,5 @@ npm run setup && npm run seed
 npm test                   # tests que no necesitan base de datos
 npm run test:integracion   # tests contra PostgreSQL (necesita docker compose up)
 ```
+
+Los tests concurrentes del problema central (#17) están en `tests/integracion/concurrencia.test.ts`.

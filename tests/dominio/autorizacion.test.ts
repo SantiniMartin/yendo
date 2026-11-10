@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
+  puedeAceptarViajes,
+  puedeCambiarDisponibilidad,
+  puedeCancelarComoPasajero,
   puedeHabilitarChoferes,
   puedeListarChoferesPendientes,
   puedeVerChofer,
@@ -83,4 +86,27 @@ describe('puedeVerViaje', () => {
   it('un chofer no ve un viaje sin chofer asignado', () => {
     expect(puedeVerViaje(yo('chofer'), sinChofer)).toBe(false);
   });
+});
+
+// [rol, ¿cambia su propia disponibilidad?, ¿acepta viajes?, ¿cancela como pasajero?]
+const VIAJES: [Rol, boolean, boolean, boolean][] = [
+  ['pasajero', false, false, true],
+  ['chofer', true, true, false],
+  ['operador', false, false, false],
+  ['admin', false, false, false],
+];
+
+describe('reglas de la aceptación de viajes', () => {
+  it.each(VIAJES)('%s: disponibilidad=%s, acepta=%s, cancela=%s', (rol, disponibilidad, acepta, cancela) => {
+    expect(puedeCambiarDisponibilidad(yo(rol), 'yo')).toBe(disponibilidad);
+    expect(puedeAceptarViajes(yo(rol))).toBe(acepta);
+    expect(puedeCancelarComoPasajero(yo(rol))).toBe(cancela);
+  });
+
+  it.each(['pasajero', 'chofer', 'operador', 'admin'] as Rol[])(
+    '%s no cambia la disponibilidad de otro chofer',
+    (rol) => {
+      expect(puedeCambiarDisponibilidad(yo(rol), OTRO)).toBe(false);
+    },
+  );
 });

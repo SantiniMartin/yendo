@@ -32,8 +32,25 @@ export function puedeListarChoferesPendientes(solicitante: Solicitante): boolean
   return solicitante.rol === 'admin';
 }
 
-// Un viaje lo ven su pasajero, su chofer asignado y el personal. Lo usan los
-// endpoints de viajes cuando existan (#15, #16).
+// Solo el propio chofer dice si está trabajando: ni el personal lo hace por él.
+export function puedeCambiarDisponibilidad(solicitante: Solicitante, choferId: string): boolean {
+  return solicitante.rol === 'chofer' && solicitante.id === choferId;
+}
+
+// Cualquier chofer puede intentar aceptar un viaje solicitado; si está
+// habilitado y libre lo decide el dominio con el chofer bloqueado. Cuando
+// lleguen las ofertas (#20), solo podrá aceptar el chofer al que se le ofreció.
+export function puedeAceptarViajes(solicitante: Solicitante): boolean {
+  return solicitante.rol === 'chofer';
+}
+
+// Que el viaje sea suyo lo chequea cancelarComoPasajero. La cancelación del
+// chofer y la del operador (que elige a pedido de quién) quedan para después.
+export function puedeCancelarComoPasajero(solicitante: Solicitante): boolean {
+  return solicitante.rol === 'pasajero';
+}
+
+// Un viaje lo ven su pasajero, su chofer asignado y el personal.
 export function puedeVerViaje(
   solicitante: Solicitante,
   viaje: { pasajeroId: string; choferId: string | null },

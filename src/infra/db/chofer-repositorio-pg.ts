@@ -1,13 +1,14 @@
 import type { Pool } from 'pg';
-import type { Chofer, Vehiculo } from '../../dominio/chofer.js';
+import { ChoferNoHabilitado, type Chofer, type Vehiculo } from '../../dominio/chofer.js';
 import { PatenteYaRegistrada, type ChoferRepositorio } from '../../dominio/puertos/choferes.js';
 import type { NuevoUsuario } from '../../dominio/puertos/usuarios.js';
-import { esUuid, esViolacionUnica } from './errores-pg.js';
+import { esUuid, esViolacionCheck, esViolacionUnica } from './errores-pg.js';
 import { aUsuario, insertarUsuario, type FilaUsuario } from './usuario-repositorio-pg.js';
 
 interface FilaChofer extends FilaUsuario {
   habilitado: boolean;
   habilitado_en: Date | null;
+  disponible: boolean;
   patente: string;
   marca: string;
   modelo: string;
@@ -16,7 +17,7 @@ interface FilaChofer extends FilaUsuario {
 
 const CONSULTA_CHOFER = `
   SELECT u.id, u.email, u.nombre, u.password_hash, u.rol, u.creado_en,
-         c.habilitado, c.habilitado_en,
+         c.habilitado, c.habilitado_en, c.disponible,
          v.patente, v.marca, v.modelo, v.color
   FROM choferes c
   JOIN usuarios u ON u.id = c.usuario_id
@@ -39,7 +40,7 @@ export class ChoferRepositorioPg implements ChoferRepositorio {
         [usuario.id, vehiculo.patente, vehiculo.marca, vehiculo.modelo, vehiculo.color],
       );
       await cliente.query('COMMIT');
-      return { usuario, vehiculo: { ...vehiculo }, habilitado: false, habilitadoEn: null };
+      return { usuario, vehiculo: { ...vehiculo }, habilitado: false, habilitadoEn: null, disponible: false };
     } catch (error) {
       await cliente.query('ROLLBACK');
       if (esViolacionUnica(error, 'vehiculos_patente_unica')) throw new PatenteYaRegistrada(vehiculo.patente);
@@ -77,6 +78,23 @@ export class ChoferRepositorioPg implements ChoferRepositorio {
     );
     return rowCount === 0 ? null : this.buscarPorUsuarioId(usuarioId);
   }
+
+  async cambiarDisponibilidad(usuarioId: string, disponible: boolean): Promise<Chofer | null> {
+    if (!esUuid(usuarioId)) return null;
+
+    try {
+      const { rowCount } = await this.pool.query('UPDATE choferes SET disponible = $2 WHERE usuario_id = $1', [
+        usuarioId,
+        disponible,
+      ]);
+      return rowCount === 0 ? null : this.buscarPorUsuarioId(usuarioId);
+    } catch (error) {
+      // Lo frena el CHECK de la tabla: así no hay una ventana entre leer
+      // "habilitado" y escribir "disponible".
+      if (esViolacionCheck(error, 'choferes_disponible_si_habilitado')) throw new ChoferNoHabilitado(usuarioId);
+      throw error;
+    }
+  }
 }
 
 function aChofer(fila: FilaChofer): Chofer {
@@ -85,5 +103,6 @@ function aChofer(fila: FilaChofer): Chofer {
     vehiculo: { patente: fila.patente, marca: fila.marca, modelo: fila.modelo, color: fila.color },
     habilitado: fila.habilitado,
     habilitadoEn: fila.habilitado_en,
+    disponible: fila.disponible,
   };
 }
