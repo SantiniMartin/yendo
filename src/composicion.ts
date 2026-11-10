@@ -15,6 +15,7 @@ import { PagosSimulados } from './infra/memoria/pagos-simulados.js';
 import { UsuarioRepositorioMemoria } from './infra/memoria/usuario-repositorio-memoria.js';
 import { ViajeRepositorioMemoria } from './infra/memoria/viaje-repositorio-memoria.js';
 import { RelojSistema } from './infra/reloj-sistema.js';
+import { crearRegistro, type NivelDeLog, type Registro } from './infra/registro.js';
 import { ContrasenasArgon2 } from './infra/seguridad/contrasenas-argon2.js';
 import { TokensJwt } from './infra/seguridad/tokens-jwt.js';
 
@@ -27,6 +28,9 @@ export interface Dependencias extends DependenciasAutenticacion {
   notificador: Notificador;
   pagos: Pagos;
   distancias: Distancias;
+  // Escribe los logs en JSON. Va en las dependencias para que los tests
+  // puedan leer lo que se escribió.
+  registro: Registro;
   // Responde si la base contesta y tiene todas las migraciones aplicadas. Sin
   // base (modo memoria) siempre es true. Nunca lanza un error: si algo falla,
   // devuelve false. Lo usa /ready.
@@ -45,10 +49,13 @@ export interface OpcionesComposicion {
   // Al menos 32 caracteres (ver TokensJwt).
   jwtSecreto: string;
   jwtDuracionMinutos: number;
+  // Cuánto detalle se escribe en los logs. Por defecto 'info'.
+  nivelLog?: NivelDeLog;
 }
 
 export function crearDependencias(opciones: OpcionesComposicion): Dependencias {
   const reloj = new RelojSistema();
+  const registro = crearRegistro(opciones.nivelLog);
 
   // Por ahora no hay notificador real (llega con #21) ni proveedor de pagos
   // (el cobro es simulado): los dos modos usan los mismos.
@@ -57,6 +64,7 @@ export function crearDependencias(opciones: OpcionesComposicion): Dependencias {
     notificador: new NotificadorMemoria(),
     pagos: new PagosSimulados(),
     distancias: new DistanciasLineaRecta(),
+    registro,
     contrasenas: new ContrasenasArgon2(),
     tokens: new TokensJwt(opciones.jwtSecreto, opciones.jwtDuracionMinutos, reloj),
   };
@@ -84,7 +92,7 @@ export function crearDependencias(opciones: OpcionesComposicion): Dependencias {
   // trata como error no capturado y mata el proceso. Acá solo se registra: la
   // próxima consulta abre una conexión nueva, y mientras tanto /ready da 503.
   pool.on('error', (error) => {
-    console.error('Se perdió una conexión inactiva con la base:', error.message);
+    registro.error({ err: error }, 'se perdió una conexión inactiva con la base');
   });
   return {
     ...comunes,

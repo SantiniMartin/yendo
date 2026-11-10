@@ -1,7 +1,7 @@
 import request from 'supertest';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { Viaje } from '../../src/dominio/viaje.js';
-import { appDePrueba, type Sesion } from '../ayudantes/http.js';
+import { appDePrueba, sinRequestId, type Sesion } from '../ayudantes/http.js';
 
 // Disponibilidad, aceptación y cancelación por HTTP (#16), y el test de
 // viaje ajeno por rol que faltaba de #13.
@@ -48,7 +48,7 @@ describe('viajes por HTTP', () => {
       const inexistente = await get('/viajes/8d0c6c1e-2b9a-4f43-9a51-6f7f3c1d2e4b', otroPasajero);
 
       expect(ajeno.status).toBe(404);
-      expect(ajeno.body).toEqual(inexistente.body);
+      expect(sinRequestId(ajeno.body)).toEqual(sinRequestId(inexistente.body));
     });
 
     it('un chofer no lo ve hasta que lo acepta; otro chofer nunca', async () => {

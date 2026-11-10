@@ -7,6 +7,7 @@ import { PagosSimulados } from '../../src/infra/memoria/pagos-simulados.js';
 import { RelojFijo } from '../../src/infra/memoria/reloj-fijo.js';
 import { UsuarioRepositorioMemoria } from '../../src/infra/memoria/usuario-repositorio-memoria.js';
 import { ViajeRepositorioMemoria } from '../../src/infra/memoria/viaje-repositorio-memoria.js';
+import { crearRegistro } from '../../src/infra/registro.js';
 import { TokensJwt } from '../../src/infra/seguridad/tokens-jwt.js';
 
 export const SECRETO_TESTS = 'secreto-solo-para-tests-de-32-caracteres-o-mas';
@@ -29,6 +30,8 @@ export function dependenciasDePrueba(): Dependencias & { reloj: RelojFijo } {
     notificador: new NotificadorMemoria(),
     pagos: new PagosSimulados(),
     distancias: new DistanciasLineaRecta(),
+    // Silencioso: los tests no llenan la consola. Los que leen logs arman el suyo.
+    registro: crearRegistro('silent'),
     baseLista: async () => true,
     cerrar: async () => {},
   };

@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { responderError } from './errores.js';
 
 // Rutas solo para demostrar el comportamiento del servidor. Se montan
-// únicamente si ENDPOINT_LENTO=true (ver app.ts).
+// únicamente si RUTAS_DE_PRUEBA=true (ver app.ts). No tienen que existir en producción.
 
 const ESPERA_MAXIMA_MS = 30_000;
 
@@ -19,6 +19,21 @@ export function rutasPruebas() {
       return;
     }
     setTimeout(() => res.json({ esperadoMs: ms }), ms);
+  });
+
+  // GET /pruebas/error provoca un error inesperado a propósito, como si la base
+  // hubiera fallado. Sirve para mostrar el manejo de errores: el cliente recibe
+  // un mensaje genérico con un requestId, y en el log queda el detalle completo
+  // con ese mismo requestId.
+  router.get('/error', () => {
+    throw new Error('simulacro: relation "usuarios" does not exist (consulta SELECT * FROM usuarios)');
+  });
+
+  // Lo mismo, pero con una promesa rechazada dentro de un handler asincrónico:
+  // Express 5 también la manda al manejador de errores.
+  router.get('/error-asincrono', async () => {
+    await new Promise((resolver) => setTimeout(resolver, 10));
+    throw new Error('simulacro asincrónico: connection refused a 10.0.0.5:5432');
   });
 
   return router;

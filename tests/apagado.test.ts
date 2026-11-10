@@ -16,21 +16,23 @@ afterEach(() => {
   servidores.length = 0;
 });
 
-// Arma una app con una ruta /lento que tarda lo que se le indique en
-// responder. Devuelve todo lo necesario para apagar y mirar el resultado.
+// Arma una app donde GET /ready tarda `demoraMs` en responder (la base
+// "contesta" despacio). Ese es el pedido en curso. Devuelve todo lo necesario
+// para apagar y mirar el resultado.
 function armar(plazoMs: number, demoraMs: number) {
-  const dependencias = { ...dependenciasDePrueba(), cerrar: vi.fn(async () => {}) };
-  const app = crearApp(dependencias);
-
   let avisarPedido!: () => void;
   const llegoElPedido = new Promise<void>((resolver) => {
     avisarPedido = resolver;
   });
-  app.get('/lento', (_req, res) => {
-    avisarPedido();
-    setTimeout(() => res.json({ ok: true }), demoraMs);
-  });
-
+  const dependencias = {
+    ...dependenciasDePrueba(),
+    cerrar: vi.fn(async () => {}),
+    baseLista: () => {
+      avisarPedido();
+      return new Promise<boolean>((resolver) => setTimeout(() => resolver(true), demoraMs));
+    },
+  };
+  const app = crearApp(dependencias);
   const servidor = app.listen(0);
   servidores.push(servidor);
   const salir = vi.fn();
@@ -42,7 +44,7 @@ describe('apagado ordenado', () => {
   it('deja terminar el pedido en curso y después cierra y sale con 0', async () => {
     const { app, servidor, dependencias, salir, apagar, llegoElPedido } = armar(5000, 200);
     const pedido = request(servidor)
-      .get('/lento')
+      .get('/ready')
       .then((respuesta) => respuesta);
     await llegoElPedido;
 
@@ -57,7 +59,7 @@ describe('apagado ordenado', () => {
     // El pedido en curso termina bien.
     const respuesta = await pedido;
     expect(respuesta.status).toBe(200);
-    expect(respuesta.body).toEqual({ ok: true });
+    expect(respuesta.body).toEqual({ estado: 'listo' });
 
     await apagado;
     expect(dependencias.cerrar).toHaveBeenCalledTimes(1);
@@ -67,7 +69,7 @@ describe('apagado ordenado', () => {
   it('sale con 1 si el pedido no termina dentro del plazo', async () => {
     const { salir, apagar, llegoElPedido, servidor } = armar(100, 60_000);
     request(servidor)
-      .get('/lento')
+      .get('/ready')
       .then(
         () => {},
         () => {},

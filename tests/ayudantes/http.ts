@@ -62,3 +62,9 @@ export function appDePrueba() {
 
   return { app, deps, crearUsuario, crearChofer, crearViaje };
 }
+
+// Dos respuestas de error iguales solo difieren en el requestId, que es único
+// por pedido. Para compararlas se lo saca.
+export function sinRequestId(cuerpo: { error: Record<string, unknown> }) {
+  return { error: Object.fromEntries(Object.entries(cuerpo.error).filter(([clave]) => clave !== 'requestId')) };
+}

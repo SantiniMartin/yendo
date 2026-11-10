@@ -1,6 +1,6 @@
 import request from 'supertest';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { appDePrueba, type Sesion } from '../ayudantes/http.js';
+import { appDePrueba, sinRequestId, type Sesion } from '../ayudantes/http.js';
 
 // Autorización por recurso (#13), probada de punta a punta por HTTP y con
 // un test por rol. "Ajeno" es cambiar el id de la URL por el de otro usuario.
@@ -52,7 +52,7 @@ describe('autorización por recurso', () => {
       const inexistente = await get('/usuarios/8d0c6c1e-2b9a-4f43-9a51-6f7f3c1d2e4b', pasajero);
 
       expect(ajeno.status).toBe(inexistente.status);
-      expect(ajeno.body).toEqual(inexistente.body);
+      expect(sinRequestId(ajeno.body)).toEqual(sinRequestId(inexistente.body));
     });
 
     it('no puede habilitar choferes ni ver los pendientes: 403', async () => {
