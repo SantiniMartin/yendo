@@ -1,6 +1,6 @@
 import request from 'supertest';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { appDePrueba } from '../ayudantes/http.js';
+import { appDePrueba, sinRequestId } from '../ayudantes/http.js';
 
 const PASAJERO = { email: 'paula@yendo.test', nombre: 'Paula', contrasena: 'clave-segura', rol: 'pasajero' };
 const CHOFER = {
@@ -135,7 +135,7 @@ describe('POST /auth/login', () => {
 
     expect(malaContrasena.status).toBe(401);
     expect(sinUsuario.status).toBe(401);
-    expect(malaContrasena.body).toEqual(sinUsuario.body);
+    expect(sinRequestId(malaContrasena.body)).toEqual(sinRequestId(sinUsuario.body));
   });
 });
 

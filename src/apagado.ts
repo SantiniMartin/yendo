@@ -28,6 +28,7 @@ export interface OpcionesApagado {
 // Devuelve la función que hay que llamar cuando llega una señal.
 export function crearApagado(opciones: OpcionesApagado): (senal: string) => Promise<void> {
   const { app, servidor, dependencias, plazoMs, salir } = opciones;
+  const registro = dependencias.registro;
   let apagando = false;
 
   return async (senal) => {
@@ -36,12 +37,12 @@ export function crearApagado(opciones: OpcionesApagado): (senal: string) => Prom
     if (apagando) return;
     apagando = true;
 
-    console.log(`Llegó ${senal}: dejo de aceptar pedidos y termino los que están en curso`);
+    registro.info({ senal }, 'llegó la señal de apagado: dejo de aceptar pedidos y termino los que están en curso');
     app.locals.cerrando = true;
 
     // Red de seguridad por si algún pedido no termina nunca.
     const temporizador = setTimeout(() => {
-      console.error(`Pasaron ${plazoMs} ms y quedan pedidos sin terminar: salgo igual`);
+      registro.error({ plazoMs }, 'pasó el plazo y quedan pedidos sin terminar: salgo igual');
       salir(1);
     }, plazoMs);
     // unref: este temporizador por sí solo no mantiene vivo el proceso.
@@ -54,11 +55,11 @@ export function crearApagado(opciones: OpcionesApagado): (senal: string) => Prom
       });
       await dependencias.cerrar();
       clearTimeout(temporizador);
-      console.log('Apagado completo');
+      registro.info('apagado completo');
       salir(0);
     } catch (error) {
       clearTimeout(temporizador);
-      console.error('Falló el apagado:', error);
+      registro.error({ err: error }, 'falló el apagado');
       salir(1);
     }
   };

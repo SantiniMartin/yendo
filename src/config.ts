@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { PERSISTENCIAS, type Persistencia } from './composicion.js';
+import { NIVELES_DE_LOG, type NivelDeLog } from './infra/registro.js';
 
 // La configuración del servidor, leída y validada una sola vez al arrancar.
 // Si falta algo o está mal, el servidor no arranca y dice qué variable arreglar:
@@ -16,8 +17,10 @@ export interface Config {
   jwtDuracionMinutos: number;
   // Cuánto se espera a que terminen los pedidos en curso al apagar (#4).
   plazoApagadoMs: number;
-  // Activa GET /pruebas/lento, solo para demostrar el apagado ordenado (#4).
-  endpointLento: boolean;
+  // Activa las rutas de /pruebas, solo para las demos (apagado y errores).
+  rutasDePrueba: boolean;
+  // Cuánto detalle se escribe en los logs.
+  nivelLog: NivelDeLog;
 }
 
 // El esquema describe cada variable: su tipo, sus límites y su valor por
@@ -47,7 +50,8 @@ const esquema = z
       .positive('tiene que ser mayor a cero')
       .default(10_000),
     // Las variables llegan como texto: solo "true" lo activa.
-    ENDPOINT_LENTO: z.enum(['true', 'false'], { error: 'tiene que ser true o false' }).default('false'),
+    RUTAS_DE_PRUEBA: z.enum(['true', 'false'], { error: 'tiene que ser true o false' }).default('false'),
+    LOG_LEVEL: z.enum(NIVELES_DE_LOG, { error: `tiene que ser ${NIVELES_DE_LOG.join(', ')}` }).default('info'),
   })
   // Una regla que mira dos variables a la vez.
   .refine((datos) => datos.PERSISTENCIA !== 'postgres' || datos.DATABASE_URL !== undefined, {
@@ -80,6 +84,7 @@ export function leerConfig(entorno: NodeJS.ProcessEnv = process.env): Config {
     jwtSecreto: datos.JWT_SECRETO,
     jwtDuracionMinutos: datos.JWT_DURACION_MINUTOS,
     plazoApagadoMs: datos.PLAZO_APAGADO_MS,
-    endpointLento: datos.ENDPOINT_LENTO === 'true',
+    rutasDePrueba: datos.RUTAS_DE_PRUEBA === 'true',
+    nivelLog: datos.LOG_LEVEL,
   };
 }

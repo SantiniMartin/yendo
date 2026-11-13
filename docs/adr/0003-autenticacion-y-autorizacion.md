@@ -1,8 +1,8 @@
 # ADR-003: Autenticación con JWT y autorización por recurso en el dominio
 
-- **Estado:** propuesto
+- **Estado:** aceptado (09/11/2026)
 - **Fecha:** 06/11/2026
-- **Participaron:** Martin Santini (propuesta), Elias Morales (revisión)
+- **Participaron:** Martin Santini (propuesta), Elias Morales (revisión y aceptación)
 
 ## Contexto
 

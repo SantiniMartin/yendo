@@ -80,6 +80,59 @@ curl -X POST localhost:3000/viajes/6f1c2a54-8d3e-4b7a-9c10-2e5f7a8b9c01/aceptar 
 
 `JWT_SECRETO` en `.env` tiene que ser un valor propio de al menos 32 caracteres: el de `.env.example` es solo un ejemplo.
 
+## Formato de los errores
+
+Todas las respuestas de error tienen la misma forma, y las genera un único manejador al final de la cadena (`src/infra/http/errores.ts`):
+
+```json
+{
+  "error": {
+    "codigo": "viaje_no_disponible",
+    "mensaje": "Texto para una persona",
+    "requestId": "3f2a9c1e-6b0d-4d52-8a55-0c1f7e3b9a10",
+    "detalles": []
+  }
+}
+```
+
+- `codigo` es estable: el cliente decide qué hacer según él, no según el texto.
+- `requestId` es el mismo que viaja en el encabezado `X-Request-Id` y en los logs. Si se manda un `X-Request-Id` válido (hasta 64 caracteres: letras, números, `.`, `_` y `-`) se respeta; si no, el servidor genera uno.
+- `detalles` aparece solo en los errores de validación, con un `campo` y un `mensaje` por cada problema.
+- Nunca incluye el stack ni el mensaje crudo de un error inesperado (consultas, rutas de archivos, datos de la base). Eso queda solo en el log.
+
+| Estado | `codigo` | Cuándo |
+|---|---|---|
+| 400 | `datos_invalidos` | Los datos enviados no pasan la validación (trae `detalles`) |
+| 400 | `motivo_obligatorio` | Se cancela un viaje sin motivo |
+| 4xx | `pedido_invalido` | JSON mal formado (400), cuerpo de más de 10 kB (413) |
+| 401 | `no_autenticado` | Falta el token o es inválido o está vencido |
+| 401 | `credenciales_invalidas` | Email o contraseña incorrectos |
+| 403 | `sin_permiso` | El rol no puede hacer esa operación |
+| 403 | `chofer_no_habilitado` | El chofer todavía no fue habilitado |
+| 404 | `no_encontrado` | No existe, o no es del usuario (se responde igual en los dos casos) |
+| 404 | `ruta_no_encontrada` | La ruta no existe |
+| 409 | `email_registrado`, `patente_registrada` | Ya existe |
+| 409 | `viaje_no_disponible`, `chofer_no_disponible`, `transicion_invalida` | El pedido choca con el estado actual |
+| 500 | `error_interno` | Error inesperado: el cliente solo ve un mensaje genérico |
+
+## Logs
+
+Los logs son JSON, una línea por evento, y salen por la salida estándar. Cada pedido escribe una línea al terminar:
+
+```json
+{"level":"info","time":"2026-11-10T15:00:00.000Z","requestId":"3f2a9c1e-...","metodo":"GET","ruta":"/viajes/abc","estado":404,"duracionMs":3,"msg":"pedido"}
+```
+
+El `requestId` no se pasa de función en función: se guarda con `AsyncLocalStorage` (`src/infra/contexto.ts`) y el registro lo agrega solo a cada línea escrita dentro de un pedido. Así el log de un pedido y el de su error se encuentran con el mismo id. No se guardan el cuerpo, los encabezados ni la parte `?consulta` de la ruta, porque pueden traer contraseñas y tokens.
+
+Para verlo con un error provocado a propósito:
+
+```bash
+RUTAS_DE_PRUEBA=true npm run dev
+curl -i localhost:3000/pruebas/error        # el cliente ve un error genérico y el requestId
+# en los logs, buscar ese requestId: están la línea del error con el detalle y la del pedido
+```
+
 ## Configuración
 
 Todo sale de variables de entorno (en desarrollo, del archivo `.env`) y se valida al arrancar con zod en `src/config.ts`. Si falta una o está mal, el servidor no arranca: dice qué variables arreglar y sale con código 1.
@@ -92,13 +145,14 @@ Todo sale de variables de entorno (en desarrollo, del archivo `.env`) y se valid
 | `JWT_DURACION_MINUTOS` | No (60) | Cuánto dura una sesión |
 | `PORT` | No (3000) | Puerto del servidor |
 | `PLAZO_APAGADO_MS` | No (10000) | Cuánto espera a los pedidos en curso al apagar |
-| `ENDPOINT_LENTO` | No (false) | Activa `GET /pruebas/lento`, solo para la demo del apagado |
+| `LOG_LEVEL` | No (info) | Cuánto detalle se escribe en los logs: `fatal`, `error`, `warn`, `info`, `debug`, `trace` o `silent` |
+| `RUTAS_DE_PRUEBA` | No (false) | Activa `/pruebas/lento` y `/pruebas/error`, solo para las demos. Dejar en `false` en producción |
 
 ## Apagado ordenado
 
 Ante `SIGTERM` (lo manda Docker) o Ctrl+C, el servidor deja de aceptar conexiones, `/ready` pasa a 503, termina los pedidos en curso, cierra la base y sale con código 0. Si pasado `PLAZO_APAGADO_MS` todavía quedan pedidos, sale igual con código 1.
 
-Para verlo: arrancar con `ENDPOINT_LENTO=true`, pedir `curl localhost:3000/pruebas/lento?ms=8000` y, mientras espera, apretar Ctrl+C en el servidor. La respuesta llega igual antes de que el proceso termine.
+Para verlo: arrancar con `RUTAS_DE_PRUEBA=true`, pedir `curl localhost:3000/pruebas/lento?ms=8000` y, mientras espera, apretar Ctrl+C en el servidor. La respuesta llega igual antes de que el proceso termine.
 
 ## Base de datos
 

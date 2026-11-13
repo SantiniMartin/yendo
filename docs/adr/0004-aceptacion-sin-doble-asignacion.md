@@ -1,8 +1,8 @@
 # ADR-004: Aceptación de viajes con bloqueo pesimista en orden fijo
 
-- **Estado:** propuesto
+- **Estado:** aceptado (09/11/2026)
 - **Fecha:** 09/11/2026
-- **Participaron:** Martin Santini (propuesta), Elias Morales (revisión)
+- **Participaron:** Martin Santini (propuesta), Elias Morales (revisión y aceptación)
 
 ## Contexto
 

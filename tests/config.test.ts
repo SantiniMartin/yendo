@@ -25,7 +25,8 @@ describe('leerConfig', () => {
       jwtSecreto: SECRETO_TESTS,
       jwtDuracionMinutos: 60,
       plazoApagadoMs: 10_000,
-      endpointLento: false,
+      rutasDePrueba: false,
+      nivelLog: 'info',
     });
   });
 
@@ -42,10 +43,15 @@ describe('leerConfig', () => {
     expect(config.plazoApagadoMs).toBe(2500);
   });
 
-  it('ENDPOINT_LENTO solo se activa con true y rechaza otros valores', () => {
-    expect(leerConfig({ ...BASE, ENDPOINT_LENTO: 'true' }).endpointLento).toBe(true);
-    expect(leerConfig({ ...BASE, ENDPOINT_LENTO: 'false' }).endpointLento).toBe(false);
-    expect(mensajeDeError({ ...BASE, ENDPOINT_LENTO: 'si' })).toContain('ENDPOINT_LENTO');
+  it('RUTAS_DE_PRUEBA solo se activa con true y rechaza otros valores', () => {
+    expect(leerConfig({ ...BASE, RUTAS_DE_PRUEBA: 'true' }).rutasDePrueba).toBe(true);
+    expect(leerConfig({ ...BASE, RUTAS_DE_PRUEBA: 'false' }).rutasDePrueba).toBe(false);
+    expect(mensajeDeError({ ...BASE, RUTAS_DE_PRUEBA: 'si' })).toContain('RUTAS_DE_PRUEBA');
+  });
+
+  it('LOG_LEVEL acepta los niveles de pino y rechaza otros', () => {
+    expect(leerConfig({ ...BASE, LOG_LEVEL: 'debug' }).nivelLog).toBe('debug');
+    expect(mensajeDeError({ ...BASE, LOG_LEVEL: 'mucho' })).toContain('LOG_LEVEL');
   });
 
   it('con postgres lee DATABASE_URL', () => {

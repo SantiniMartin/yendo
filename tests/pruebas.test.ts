@@ -4,14 +4,14 @@ import { crearApp } from '../src/app.js';
 import { dependenciasDePrueba } from './ayudantes/dependencias.js';
 
 describe('GET /pruebas/lento', () => {
-  it('no existe si no se activa ENDPOINT_LENTO', async () => {
+  it('no existe si no se activa RUTAS_DE_PRUEBA', async () => {
     const respuesta = await request(crearApp(dependenciasDePrueba())).get('/pruebas/lento?ms=0');
 
     expect(respuesta.status).toBe(404);
   });
 
   it('activado, tarda lo que se le pide en responder', async () => {
-    const app = crearApp(dependenciasDePrueba(), { endpointLento: true });
+    const app = crearApp(dependenciasDePrueba(), { rutasDePrueba: true });
     const antes = Date.now();
 
     const respuesta = await request(app).get('/pruebas/lento?ms=100');
@@ -23,7 +23,7 @@ describe('GET /pruebas/lento', () => {
   });
 
   it('rechaza una espera que no es un entero entre 0 y 30000', async () => {
-    const app = crearApp(dependenciasDePrueba(), { endpointLento: true });
+    const app = crearApp(dependenciasDePrueba(), { rutasDePrueba: true });
 
     for (const ms of ['-1', 'abc', '1.5', '30001']) {
       const respuesta = await request(app).get(`/pruebas/lento?ms=${ms}`);
