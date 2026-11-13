@@ -1,18 +1,46 @@
 import { Router } from 'express';
 import type { DependenciasAutenticacion } from '../../dominio/autenticacion.js';
-import { puedeAceptarViajes, puedeCancelarComoPasajero, puedeVerViaje } from '../../dominio/autorizacion.js';
-import { aceptarViaje, cancelarComoPasajero, type DependenciasViajes } from '../../dominio/operaciones-viaje.js';
+import {
+  puedeAceptarViajes,
+  puedeCancelarComoPasajero,
+  puedePedirViajes,
+  puedeVerViaje,
+} from '../../dominio/autorizacion.js';
+import {
+  aceptarViaje,
+  cancelarComoPasajero,
+  estimarViaje,
+  solicitarViaje,
+  type DependenciasViajes,
+} from '../../dominio/operaciones-viaje.js';
 import { autenticar, usuarioAutenticado } from './autenticacion.js';
 import { responderError } from './errores.js';
-import { esquemaCancelacion } from './esquemas.js';
-import { viajePublico } from './respuestas.js';
+import { esquemaCancelacion, esquemaPedidoDeViaje } from './esquemas.js';
+import { estimacionPublica, viajePublico } from './respuestas.js';
 
 const SIN_PERMISO = 'No tenés permiso para esta operación';
 
-// POST /viajes (pedir un viaje con su tarifa estimada) llega con #15.
 export function rutasViajes(deps: DependenciasAutenticacion & DependenciasViajes): Router {
   const rutas = Router();
   rutas.use(autenticar(deps));
+
+  // Cuánto costaría un viaje, sin pedirlo. Va antes de las rutas con :id.
+  rutas.post('/estimar', async (req, res) => {
+    if (!puedePedirViajes(usuarioAutenticado(res))) return responderError(res, 403, 'sin_permiso', SIN_PERMISO);
+
+    const { origen, destino } = esquemaPedidoDeViaje.parse(req.body);
+    res.json(estimacionPublica(await estimarViaje(deps, origen, destino)));
+  });
+
+  // Pide un viaje. La tarifa estimada la calcula el servidor y queda guardada
+  // con el viaje; el pasajero es el del token.
+  rutas.post('/', async (req, res) => {
+    const solicitante = usuarioAutenticado(res);
+    if (!puedePedirViajes(solicitante)) return responderError(res, 403, 'sin_permiso', SIN_PERMISO);
+
+    const { origen, destino } = esquemaPedidoDeViaje.parse(req.body);
+    res.status(201).json(viajePublico(await solicitarViaje(deps, solicitante.id, origen, destino)));
+  });
 
   rutas.get('/:id', async (req, res) => {
     // A diferencia de /usuarios/:id, hay que buscar el viaje para saber de

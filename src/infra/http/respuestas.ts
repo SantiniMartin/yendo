@@ -1,5 +1,6 @@
 import type { Chofer } from '../../dominio/chofer.js';
 import type { Usuario } from '../../dominio/usuario.js';
+import type { Estimacion } from '../../dominio/tarifa.js';
 import type { Viaje } from '../../dominio/viaje.js';
 
 // Lo que se devuelve al cliente. Se arma campo por campo (en vez de sacar
@@ -26,6 +27,14 @@ export function choferPublico(chofer: Chofer) {
   };
 }
 
+export function estimacionPublica(estimacion: Estimacion) {
+  return {
+    distanciaMetros: estimacion.metros,
+    duracionSegundos: estimacion.segundos,
+    tarifaCentavos: estimacion.tarifaCentavos,
+  };
+}
+
 export function viajePublico(viaje: Viaje) {
   return {
     id: viaje.id,
@@ -34,6 +43,7 @@ export function viajePublico(viaje: Viaje) {
     estado: viaje.estado,
     origen: { ...viaje.origen },
     destino: { ...viaje.destino },
+    estimacion: estimacionPublica(viaje.estimacion),
     historial: viaje.historial.map((cambio) => ({
       desde: cambio.desde,
       hacia: cambio.hacia,

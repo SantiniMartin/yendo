@@ -28,6 +28,9 @@ interface FilaViaje {
   origen_lng: number;
   destino_lat: number;
   destino_lng: number;
+  distancia_estimada_metros: number;
+  duracion_estimada_segundos: number;
+  tarifa_estimada_centavos: number;
 }
 
 interface FilaCambio {
@@ -41,7 +44,8 @@ interface FilaCambio {
 // PostGIS guarda el punto como (longitud, latitud): X es lng e Y es lat.
 const COLUMNAS = `id, pasajero_id, chofer_id, estado,
   ST_Y(origen::geometry) AS origen_lat, ST_X(origen::geometry) AS origen_lng,
-  ST_Y(destino::geometry) AS destino_lat, ST_X(destino::geometry) AS destino_lng`;
+  ST_Y(destino::geometry) AS destino_lat, ST_X(destino::geometry) AS destino_lng,
+  distancia_estimada_metros, duracion_estimada_segundos, tarifa_estimada_centavos`;
 
 type Conexion = Pool | PoolClient;
 
@@ -50,11 +54,22 @@ export class ViajeRepositorioPg implements ViajeRepositorio {
 
   async crear(datos: NuevoViaje): Promise<Viaje> {
     const { rows } = await this.pool.query<FilaViaje>(
-      `INSERT INTO viajes (pasajero_id, origen, destino)
+      `INSERT INTO viajes (pasajero_id, origen, destino,
+                           distancia_estimada_metros, duracion_estimada_segundos, tarifa_estimada_centavos)
        VALUES ($1, ST_SetSRID(ST_MakePoint($3, $2), 4326)::geography,
-                   ST_SetSRID(ST_MakePoint($5, $4), 4326)::geography)
+                   ST_SetSRID(ST_MakePoint($5, $4), 4326)::geography,
+                   $6, $7, $8)
        RETURNING ${COLUMNAS}`,
-      [datos.pasajeroId, datos.origen.lat, datos.origen.lng, datos.destino.lat, datos.destino.lng],
+      [
+        datos.pasajeroId,
+        datos.origen.lat,
+        datos.origen.lng,
+        datos.destino.lat,
+        datos.destino.lng,
+        datos.estimacion.metros,
+        datos.estimacion.segundos,
+        datos.estimacion.tarifaCentavos,
+      ],
     );
     return aViaje(rows[0]!, []);
   }
@@ -172,6 +187,11 @@ function aViaje(fila: FilaViaje, historial: FilaCambio[]): Viaje {
     choferId: fila.chofer_id,
     origen: { lat: fila.origen_lat, lng: fila.origen_lng },
     destino: { lat: fila.destino_lat, lng: fila.destino_lng },
+    estimacion: {
+      metros: fila.distancia_estimada_metros,
+      segundos: fila.duracion_estimada_segundos,
+      tarifaCentavos: fila.tarifa_estimada_centavos,
+    },
     estado: fila.estado,
     historial: historial.map(
       (c): CambioDeEstado => ({ desde: c.desde, hacia: c.hacia, actor: c.actor, fecha: c.fecha, motivo: c.motivo }),

@@ -1,10 +1,12 @@
 import type { PedidoDeCambio, Viaje } from '../viaje.js';
+import type { Estimacion } from '../tarifa.js';
 import type { Punto } from './distancias.js';
 
 export interface NuevoViaje {
   pasajeroId: string;
   origen: Punto;
   destino: Punto;
+  estimacion: Estimacion;
 }
 
 // Cada operación que cambia un viaje es atómica: lee el viaje bloqueado,

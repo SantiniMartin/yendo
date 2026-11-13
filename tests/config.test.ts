@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ConfiguracionInvalida, leerConfig } from '../src/config.js';
+import { PARAMETROS_TARIFA_POR_DEFECTO } from '../src/dominio/tarifa.js';
 import { SECRETO_TESTS } from './ayudantes/dependencias.js';
 
 // Las variables mínimas para que la configuración sea válida.
@@ -27,6 +28,7 @@ describe('leerConfig', () => {
       plazoApagadoMs: 10_000,
       rutasDePrueba: false,
       nivelLog: 'info',
+      tarifa: PARAMETROS_TARIFA_POR_DEFECTO,
     });
   });
 
@@ -52,6 +54,34 @@ describe('leerConfig', () => {
   it('LOG_LEVEL acepta los niveles de pino y rechaza otros', () => {
     expect(leerConfig({ ...BASE, LOG_LEVEL: 'debug' }).nivelLog).toBe('debug');
     expect(mensajeDeError({ ...BASE, LOG_LEVEL: 'mucho' })).toContain('LOG_LEVEL');
+  });
+
+  it('los parámetros de la tarifa se pueden cambiar con variables de entorno', () => {
+    const { tarifa } = leerConfig({
+      ...BASE,
+      TARIFA_BASE_CENTAVOS: '100000',
+      TARIFA_POR_KM_CENTAVOS: '40000',
+      TARIFA_POR_MINUTO_CENTAVOS: '9000',
+      TARIFA_MINIMA_CENTAVOS: '200000',
+      DISTANCIA_MAXIMA_KM: '60',
+    });
+
+    expect(tarifa).toEqual({
+      baseCentavos: 100_000,
+      porKmCentavos: 40_000,
+      porMinutoCentavos: 9000,
+      minimaCentavos: 200_000,
+      distanciaMaximaMetros: 60_000,
+    });
+  });
+
+  it('rechaza parámetros de tarifa negativos, decimales o que no son números', () => {
+    for (const variable of ['TARIFA_BASE_CENTAVOS', 'TARIFA_POR_KM_CENTAVOS', 'TARIFA_POR_MINUTO_CENTAVOS']) {
+      for (const valor of ['-1', '1.5', 'barato']) {
+        expect(mensajeDeError({ ...BASE, [variable]: valor }), `${variable}=${valor}`).toContain(variable);
+      }
+    }
+    expect(mensajeDeError({ ...BASE, DISTANCIA_MAXIMA_KM: '0' })).toContain('DISTANCIA_MAXIMA_KM');
   });
 
   it('con postgres lee DATABASE_URL', () => {

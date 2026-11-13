@@ -38,7 +38,7 @@ Además deja un viaje solicitado por `pasajero@yendo.test`, con id `6f1c2a54-8d3
 
 | Rol | Cómo se crea | Qué puede hacer |
 |---|---|---|
-| **pasajero** | Se registra solo (`POST /auth/registro`) | Ver sus propios datos y sus viajes. Cancelar sus viajes con motivo. Pedir viajes (#15). |
+| **pasajero** | Se registra solo (`POST /auth/registro`) | Ver sus propios datos y sus viajes. Pedir viajes y ver antes cuánto costarían. Cancelar sus viajes con motivo. |
 | **chofer** | Se registra solo, con su vehículo. Queda pendiente hasta que un admin lo habilita | Ver sus propios datos y su vehículo. Una vez habilitado, ponerse disponible y aceptar viajes. |
 | **operador** | Seed (no se puede registrar por la API) | Ver los datos de cualquier usuario, chofer y viaje. Cancelar viajes con motivo (#14). |
 | **admin** | Seed (no se puede registrar por la API) | Todo lo del operador, más listar los choferes pendientes y habilitarlos. |
@@ -59,11 +59,13 @@ Todas las rutas, salvo registro, login, `/health` y `/ready`, piden `Authorizati
 | GET | `/choferes/pendientes` | admin | Choferes que esperan habilitación |
 | POST | `/choferes/:id/habilitar` | admin | Habilita a un chofer |
 | PUT | `/choferes/:id/disponibilidad` | El mismo chofer | `{ "disponible": true }` para empezar a recibir viajes |
+| POST | `/viajes/estimar` | pasajero | `{ "origen": {"lat", "lng"}, "destino": {...} }`. Cuánto costaría el viaje, sin pedirlo |
+| POST | `/viajes` | pasajero | Mismo cuerpo. Crea el viaje solicitado con su tarifa estimada (201) |
 | GET | `/viajes/:id` | Su pasajero, su chofer, operador, admin | Datos del viaje y su historial |
 | POST | `/viajes/:id/aceptar` | chofer habilitado y disponible | Se asigna el viaje. Si otro chofer ganó: 409 |
 | POST | `/viajes/:id/cancelar` | El pasajero del viaje | `{ "motivo": "..." }` |
 
-Cómo funciona la aceptación sin doble asignación y cómo seguir con los viajes: [docs/viajes.md](docs/viajes.md).
+El precio nunca viene en el pedido: lo calcula el servidor (ver [Tarifa](#tarifa)). Cómo funciona la aceptación sin doble asignación y cómo seguir con los viajes: [docs/viajes.md](docs/viajes.md).
 | GET | `/health` | Cualquiera | El proceso está vivo (200) |
 | GET | `/ready` | Cualquiera | Puede atender pedidos: la base contesta y las migraciones están aplicadas (200), o está cerrando o sin base lista (503) |
 
@@ -104,6 +106,8 @@ Todas las respuestas de error tienen la misma forma, y las genera un único mane
 |---|---|---|
 | 400 | `datos_invalidos` | Los datos enviados no pasan la validación (trae `detalles`) |
 | 400 | `motivo_obligatorio` | Se cancela un viaje sin motivo |
+| 400 | `viaje_sin_distancia` | El origen y el destino son el mismo punto |
+| 400 | `viaje_demasiado_largo` | El viaje supera la distancia máxima |
 | 4xx | `pedido_invalido` | JSON mal formado (400), cuerpo de más de 10 kB (413) |
 | 401 | `no_autenticado` | Falta el token o es inválido o está vencido |
 | 401 | `credenciales_invalidas` | Email o contraseña incorrectos |
@@ -133,6 +137,22 @@ curl -i localhost:3000/pruebas/error        # el cliente ve un error genérico y
 # en los logs, buscar ese requestId: están la línea del error con el detalle y la del pedido
 ```
 
+## Tarifa
+
+La tarifa se calcula siempre en el servidor, con una sola función (`calcularTarifa` en `src/dominio/tarifa.ts`):
+
+```
+tarifa = base + (km x precio por km) + (minutos x precio por minuto)      nunca menos que la mínima
+```
+
+Todo va en **centavos enteros** (con decimales se acumulan errores de redondeo) y los precios son configurables (ver Configuración). Por defecto: base $800, $350 por km, $80 por minuto, mínimo $1.500 y máximo 100 km.
+
+- **Estimación previa:** `POST /viajes/estimar` y `POST /viajes` calculan la tarifa con la distancia y el tiempo estimados (hoy, en línea recta a 25 km/h). El viaje guarda la distancia, el tiempo y la tarifa estimados.
+- **Cálculo final (#27):** usará la misma función con la distancia y el tiempo reales. Si la tarifa final difiere de la estimada, es porque el recorrido fue otro, y como se guardó la estimación se puede explicar la diferencia.
+- **Casos borde:** distancia cero en la función da la tarifa mínima, pero pedir un viaje del mismo punto al mismo punto se rechaza (400 `viaje_sin_distancia`). Un viaje de más de la distancia máxima se rechaza (400 `viaje_demasiado_largo`).
+
+Ejemplo (3,6 km y 8 min 35 s): 80.000 + 3.578 x 35 + 515 x 8.000 / 60 = 273.897 centavos, es decir $2.738,97.
+
 ## Configuración
 
 Todo sale de variables de entorno (en desarrollo, del archivo `.env`) y se valida al arrancar con zod en `src/config.ts`. Si falta una o está mal, el servidor no arranca: dice qué variables arreglar y sale con código 1.
@@ -145,6 +165,8 @@ Todo sale de variables de entorno (en desarrollo, del archivo `.env`) y se valid
 | `JWT_DURACION_MINUTOS` | No (60) | Cuánto dura una sesión |
 | `PORT` | No (3000) | Puerto del servidor |
 | `PLAZO_APAGADO_MS` | No (10000) | Cuánto espera a los pedidos en curso al apagar |
+| `TARIFA_BASE_CENTAVOS`, `TARIFA_POR_KM_CENTAVOS`, `TARIFA_POR_MINUTO_CENTAVOS`, `TARIFA_MINIMA_CENTAVOS` | No | Precios de la tarifa, en centavos (ver [Tarifa](#tarifa)) |
+| `DISTANCIA_MAXIMA_KM` | No (100) | Un viaje más largo se rechaza |
 | `LOG_LEVEL` | No (info) | Cuánto detalle se escribe en los logs: `fatal`, `error`, `warn`, `info`, `debug`, `trace` o `silent` |
 | `RUTAS_DE_PRUEBA` | No (false) | Activa `/pruebas/lento` y `/pruebas/error`, solo para las demos. Dejar en `false` en producción |
 
