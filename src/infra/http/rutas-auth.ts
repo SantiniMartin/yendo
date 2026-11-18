@@ -6,10 +6,12 @@ import {
   type DependenciasAutenticacion,
 } from '../../dominio/autenticacion.js';
 import { esquemaLogin, esquemaRegistro } from './esquemas.js';
+import { sinConsulta } from './validacion.js';
 import { choferPublico, usuarioPublico } from './respuestas.js';
 
 export function rutasAuth(deps: DependenciasAutenticacion): Router {
   const rutas = Router();
+  rutas.use(sinConsulta);
 
   // POST /auth/registro: alta de pasajeros y choferes. Los choferes quedan
   // pendientes hasta que un admin los habilite.

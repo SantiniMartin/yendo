@@ -1,6 +1,7 @@
 import { crearApp, type OpcionesApp } from '../../src/app.js';
 import { crearRegistro } from '../../src/infra/registro.js';
 import { dependenciasDePrueba } from './dependencias.js';
+import { SIN_LIMITES } from './limites.js';
 
 // Una línea de log ya convertida de JSON a objeto.
 export interface LineaDeLog {
@@ -27,5 +28,5 @@ export function dependenciasConRegistro() {
 // Lo mismo, con la app ya armada.
 export function appConRegistro(opciones: OpcionesApp = {}) {
   const { dependencias, lineas } = dependenciasConRegistro();
-  return { app: crearApp(dependencias, opciones), dependencias, lineas };
+  return { app: crearApp(dependencias, { limites: SIN_LIMITES, ...opciones }), dependencias, lineas };
 }

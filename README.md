@@ -104,6 +104,7 @@ Todas las respuestas de error tienen la misma forma, y las genera un único mane
 |---|---|---|
 | 400 | `datos_invalidos` | Los datos enviados no pasan la validación (trae `detalles`) |
 | 400 | `motivo_obligatorio` | Se cancela un viaje sin motivo |
+| 429 | `demasiados_pedidos` | Se pasó el límite de pedidos (ver [Seguridad](#seguridad)) |
 | 4xx | `pedido_invalido` | JSON mal formado (400), cuerpo de más de 10 kB (413) |
 | 401 | `no_autenticado` | Falta el token o es inválido o está vencido |
 | 401 | `credenciales_invalidas` | Email o contraseña incorrectos |
@@ -133,6 +134,53 @@ curl -i localhost:3000/pruebas/error        # el cliente ve un error genérico y
 # en los logs, buscar ese requestId: están la línea del error con el detalle y la del pedido
 ```
 
+## Seguridad
+
+Lo que pide el enunciado (4.5), dónde está y cómo se prueba. Los tests están en `tests/seguridad/`.
+
+| Punto | Qué hay | Dónde |
+|---|---|---|
+| Autenticación | JWT (`jose`) y contraseñas con argon2 (ADR-003) | `src/dominio/autenticacion.ts` |
+| Autorización por rol y por recurso | Tabla de [Roles y permisos](#roles-y-permisos). Un recurso ajeno da 404, igual que uno que no existe | `src/dominio/autorizacion.ts` |
+| Validación de entrada | Cuerpo, parámetros de ruta y consulta con zod; un campo no declarado se rechaza con 400 | `src/infra/http/esquemas.ts` y `validacion.ts` |
+| Límite de tasa | Login, registro y los POST de viajes, con 429 y encabezados informativos | `src/infra/http/seguridad.ts` |
+| Encabezados de seguridad | `helmet` | `src/infra/http/seguridad.ts` |
+| CORS | Solo los orígenes de `CORS_ORIGENES`, nunca `*` | `src/infra/http/seguridad.ts` |
+| Dependencias | `npm audit`, ver [Dependencias](#dependencias-y-npm-audit) | |
+
+### Validación de entrada
+
+- **Cuerpo:** objetos estrictos de zod. Un campo de más (`"rol": "admin"`) se rechaza con 400 en vez de ignorarse. Un cuerpo que no es JSON, o que no es un objeto, también.
+- **Parámetros de ruta:** el `:id` tiene que ser un UUID (`idDeRuta`). Un id mal formado se rechaza con 400 antes de llegar a la base.
+- **Consulta (`?clave=valor`):** casi ninguna ruta declara parámetros de consulta, así que cualquiera que llegue se rechaza con 400. La única que declara uno es `/pruebas/lento?ms=`, y también rechaza los demás.
+- **Encabezados:** `Authorization` (formato `Bearer <token>`), `Idempotency-Key` (ver [Idempotencia](#idempotencia)) y `X-Request-Id` (se descarta si no es seguro) se validan donde se usan.
+
+### Límite de tasa
+
+Se cuenta por dirección IP, en tres niveles. Pasado el tope responde **429** con el formato de error de la API y los encabezados `RateLimit`, `RateLimit-Policy` y `Retry-After` (segundos a esperar).
+
+| Nivel | Rutas | Por defecto |
+|---|---|---|
+| Autenticación | `POST /auth/login` y `POST /auth/registro` | 10 cada 15 minutos |
+| Costosos | todos los `POST` de `/viajes` | 30 por minuto |
+| General | todas las rutas | 300 por minuto |
+
+- Los pedidos rechazados también cuentan, y un login bloqueado lo sigue estando aunque se acierte la contraseña: es lo que frena la fuerza bruta.
+- **Detrás de un proxy** (Nginx, #42) hay que poner `PROXIES_DE_CONFIANZA=1`. Si no, el servidor ve la IP del proxy y cuenta a todos los usuarios como uno. Con `0` (por defecto) se ignora `X-Forwarded-For`, así que un atacante no puede evadir el límite falsificándolo (hay un test).
+- **Limitación:** el contador está en la memoria del proceso. Con varias instancias del servidor cada una cuenta por su lado; para compartirlo haría falta un almacén externo (por ejemplo Redis).
+- **Pruebas de carga:** el simulador de choferes (#23) manda cientos de pedidos por segundo desde una sola IP y el límite general lo bloquearía. Para medir, arrancar el servidor con `LIMITE_GENERAL_MAX` alto.
+
+### Encabezados y CORS
+
+`helmet` agrega los encabezados de seguridad (`Content-Security-Policy`, `Strict-Transport-Security`, `X-Content-Type-Options`, `X-Frame-Options`...) y saca `X-Powered-By`. CORS solo acepta los orígenes de `CORS_ORIGENES` (cada uno con la forma `http://localhost:5173`, sin barra final; un `*` hace fallar el arranque). Sin esa variable, ninguna página de otro origen puede usar la API desde un navegador; curl, k6 y las llamadas de servidor a servidor no pasan por CORS. No se permiten cookies: la sesión va en `Authorization`.
+
+### Dependencias y npm audit
+
+- **Producción:** `npm audit --omit=dev` da **0 vulnerabilidades**.
+- **Desarrollo:** quedan 11 avisos de severidad alta que tienen **una sola causa**: `picomatch` hasta la 4.0.7 (ReDoS con patrones `extglob` repetidos, GHSA-fc5q-39xc-vjpf). La 4.0.7 es la última versión publicada, así que todavía no existe una corregida. Llega solo a través de herramientas de desarrollo (`vitest`, `vite`, `tinyglobby` y `typescript-eslint`).
+- **Por qué no aplica al proyecto:** la falla se explota pasándole a `picomatch` un patrón de búsqueda de archivos malicioso. Esas herramientas solo usan patrones escritos en nuestra propia configuración (`tests/**/*.test.ts`, `.`), nunca texto que venga de un cliente. No se instalan en producción (`npm ci --omit=dev`) y la API no importa `picomatch`.
+- **Qué se hace:** revisar `npm audit` otra vez antes de la entrega y actualizar apenas haya una versión corregida. Los avisos moderados de `minimatch` se resolvieron actualizando `eslint` y `typescript-eslint`.
+
 ## Configuración
 
 Todo sale de variables de entorno (en desarrollo, del archivo `.env`) y se valida al arrancar con zod en `src/config.ts`. Si falta una o está mal, el servidor no arranca: dice qué variables arreglar y sale con código 1.
@@ -145,6 +193,11 @@ Todo sale de variables de entorno (en desarrollo, del archivo `.env`) y se valid
 | `JWT_DURACION_MINUTOS` | No (60) | Cuánto dura una sesión |
 | `PORT` | No (3000) | Puerto del servidor |
 | `PLAZO_APAGADO_MS` | No (10000) | Cuánto espera a los pedidos en curso al apagar |
+| `CORS_ORIGENES` | No (ninguno) | Páginas web que pueden llamar a la API desde un navegador, separadas por comas: `http://localhost:5173,https://yendo.example.com` |
+| `LIMITE_AUTENTICACION_MAX` | No (10) | Pedidos de login y registro por IP cada 15 minutos |
+| `LIMITE_COSTOSOS_MAX` | No (30) | POST de `/viajes` por IP por minuto |
+| `LIMITE_GENERAL_MAX` | No (300) | Pedidos a cualquier ruta por IP por minuto |
+| `PROXIES_DE_CONFIANZA` | No (0) | Cuántos proxies (Nginx, un balanceador) hay delante del servidor |
 | `LOG_LEVEL` | No (info) | Cuánto detalle se escribe en los logs: `fatal`, `error`, `warn`, `info`, `debug`, `trace` o `silent` |
 | `RUTAS_DE_PRUEBA` | No (false) | Activa `/pruebas/lento` y `/pruebas/error`, solo para las demos. Dejar en `false` en producción |
 

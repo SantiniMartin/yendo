@@ -6,6 +6,7 @@ import { autenticar, usuarioAutenticado } from './autenticacion.js';
 import { responderError } from './errores.js';
 import { esquemaCancelacion } from './esquemas.js';
 import { viajePublico } from './respuestas.js';
+import { idDeRuta, sinConsulta } from './validacion.js';
 
 const SIN_PERMISO = 'No tenés permiso para esta operación';
 
@@ -13,11 +14,12 @@ const SIN_PERMISO = 'No tenés permiso para esta operación';
 export function rutasViajes(deps: DependenciasAutenticacion & DependenciasViajes): Router {
   const rutas = Router();
   rutas.use(autenticar(deps));
+  rutas.use(sinConsulta);
 
   rutas.get('/:id', async (req, res) => {
     // A diferencia de /usuarios/:id, hay que buscar el viaje para saber de
     // quién es. Uno ajeno da la misma respuesta que uno que no existe.
-    const viaje = await deps.viajes.buscarPorId(req.params.id);
+    const viaje = await deps.viajes.buscarPorId(idDeRuta(req));
     if (!viaje || !puedeVerViaje(usuarioAutenticado(res), viaje)) {
       return responderError(res, 404, 'no_encontrado', 'No encontrado');
     }
@@ -28,7 +30,7 @@ export function rutasViajes(deps: DependenciasAutenticacion & DependenciasViajes
     const solicitante = usuarioAutenticado(res);
     if (!puedeAceptarViajes(solicitante)) return responderError(res, 403, 'sin_permiso', SIN_PERMISO);
 
-    res.json(viajePublico(await aceptarViaje(deps, solicitante.id, req.params.id)));
+    res.json(viajePublico(await aceptarViaje(deps, solicitante.id, idDeRuta(req))));
   });
 
   rutas.post('/:id/cancelar', async (req, res) => {
@@ -36,7 +38,7 @@ export function rutasViajes(deps: DependenciasAutenticacion & DependenciasViajes
     if (!puedeCancelarComoPasajero(solicitante)) return responderError(res, 403, 'sin_permiso', SIN_PERMISO);
 
     const { motivo } = esquemaCancelacion.parse(req.body);
-    res.json(viajePublico(await cancelarComoPasajero(deps, solicitante.id, req.params.id, motivo)));
+    res.json(viajePublico(await cancelarComoPasajero(deps, solicitante.id, idDeRuta(req), motivo)));
   });
 
   return rutas;

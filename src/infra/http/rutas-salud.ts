@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import type { Dependencias } from '../../composicion.js';
+import { sinConsulta } from './validacion.js';
 
 // Dos preguntas distintas que le hace quien opera el servidor (Docker,
 // Nginx, un balanceador):
@@ -15,11 +16,11 @@ export function rutasSalud(dependencias: Dependencias) {
 
   // No mira la base a propósito: si la base se cae, reiniciar el servidor
   // no la arregla. Tampoco cambia durante el apagado: el proceso sigue vivo.
-  router.get('/health', (_req, res) => {
+  router.get('/health', sinConsulta, (_req, res) => {
     res.json({ estado: 'ok' });
   });
 
-  router.get('/ready', async (req, res) => {
+  router.get('/ready', sinConsulta, async (req, res) => {
     // Durante el apagado ordenado dejamos de estar listos antes de cerrar.
     if (req.app.locals.cerrando) {
       res.status(503).json({ estado: 'cerrando' });
