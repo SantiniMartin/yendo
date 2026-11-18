@@ -68,7 +68,7 @@ El viaje guarda la distancia, el tiempo y la tarifa **estimados**. Al finalizar 
 
 - `tests/ayudantes/http.ts` ya pide los viajes por `POST /viajes` en vez de crearlos directo en el repositorio.
 - Hoy la distancia es en línea recta (`DistanciasLineaRecta`). Si se suma un servicio de mapas, va como otro adaptador del puerto `Distancias`; la tarifa no cambia.
-- Idempotency-Key en `POST /viajes` llega con #18: hoy, si el pasajero reintenta, crea dos viajes.
+- `POST /viajes` exige `Idempotency-Key` (#18): ver README, sección Idempotencia. Para usar el mismo mecanismo en otra operación que crea algo, se envuelve su lógica con `idempotente()`.
 
 ## Reglas para no romper la aceptación
 
@@ -83,4 +83,4 @@ El viaje guarda la distancia, el tiempo y la tarifa **estimados**. Al finalizar 
 - La cancelación del chofer y la del operador, que elige a pedido de quién (decisión del 05/11).
 - Las transiciones `chofer_en_camino`, `en_curso` y `finalizado` por HTTP: el repositorio ya las soporta con `cambiarEstado()`, y la tarifa final va en #27.
 - Ofertas (#20): hoy cualquier chofer habilitado puede aceptar cualquier viaje solicitado si conoce el id. Con las ofertas, solo el chofer al que se le ofreció.
-- Idempotency-Key en la aceptación (#18): hoy, si el chofer reintenta y ya ganó, recibe 409 aunque el viaje sea suyo.
+- Idempotency-Key en la aceptación: hoy, si el chofer reintenta y ya ganó, recibe 409 aunque el viaje sea suyo. #18 solo la aplicó a `POST /viajes`.
