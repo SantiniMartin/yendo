@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ChoferRepositorioMemoria } from '../../src/infra/memoria/chofer-repositorio-memoria.js';
 import { DeduplicadorMemoria } from '../../src/infra/memoria/deduplicador-memoria.js';
+import { IdempotenciaRepositorioMemoria } from '../../src/infra/memoria/idempotencia-repositorio-memoria.js';
 import { NotificadorMemoria } from '../../src/infra/memoria/notificador-memoria.js';
 import { OutboxMemoria } from '../../src/infra/memoria/outbox-memoria.js';
 import { PagosSimulados } from '../../src/infra/memoria/pagos-simulados.js';
@@ -12,6 +13,7 @@ import { probarContratoChoferRepositorio } from '../contratos/chofer-repositorio
 import { probarContratoDeduplicador } from '../contratos/deduplicador.js';
 import { probarContratoOutbox } from '../contratos/outbox.js';
 import { probarContratoUbicacionRepositorio } from '../contratos/ubicacion-repositorio.js';
+import { probarContratoIdempotenciaRepositorio } from '../contratos/idempotencia-repositorio.js';
 import { probarContratoUsuarioRepositorio } from '../contratos/usuario-repositorio.js';
 import { probarContratoViajeRepositorio } from '../contratos/viaje-repositorio.js';
 
@@ -43,6 +45,11 @@ probarContratoOutbox('memoria', async () => {
 });
 
 probarContratoDeduplicador('memoria', async () => new DeduplicadorMemoria());
+
+probarContratoIdempotenciaRepositorio('memoria', async () => ({
+  idempotencia: new IdempotenciaRepositorioMemoria(),
+  usuarios: new UsuarioRepositorioMemoria(),
+}));
 
 describe('RelojFijo', () => {
   it('marca la misma hora hasta que se lo adelanta', () => {

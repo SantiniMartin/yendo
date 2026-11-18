@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { crearApp } from '../../src/app.js';
 import type { Usuario } from '../../src/dominio/usuario.js';
@@ -59,6 +60,7 @@ export function appDePrueba() {
     const respuesta = await request(app)
       .post('/viajes')
       .set('Authorization', `Bearer ${pasajero.token}`)
+      .set('Idempotency-Key', randomUUID())
       .send({ origen: ORIGEN_DE_PRUEBA, destino: DESTINO_DE_PRUEBA });
     if (respuesta.status !== 201) throw new Error(`Pedir el viaje falló: ${JSON.stringify(respuesta.body)}`);
 
