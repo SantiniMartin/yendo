@@ -84,6 +84,21 @@ La consulta real de `UbicacionRepositorioPg.buscarCercanos`, contra la base de t
 
 `tests/integracion/ubicaciones-indice.test.ts` comprueba, con 5.000 choferes, que el plan de la consulta usa el índice y no recorre la tabla entera.
 
+### Bajo carga con el simulador (#23)
+
+`npm run simular` contra el servidor real (Node y PostgreSQL en Docker Desktop, en la misma máquina con Windows), con 5 búsquedas por segundo de un operador mientras los choferes mandan su ubicación. El servidor se arrancó con `BUSQUEDA_CERCANOS=indice` o `ingenua`. El 19/11/2026:
+
+| Choferes | Envíos por segundo | Búsqueda | Envíos OK | Envío p50 / p95 / p99 | Búsqueda p50 / p95 / p99 |
+|---:|---:|---|---:|---|---|
+| 500 (cada 2 s, 3 min) | 249 | índice | 44.874 de 44.874 | 19 / 41 / 67 ms | 6 / 22 / 38 ms |
+| 500 (cada 2 s, 3 min) | 249 | ingenua | 44.837 de 44.837 | 17 / 45 / 61 ms | 6 / 21 / 36 ms |
+| 5.000 (cada 20 s, 2 min) | 250 | índice | 29.985 de 29.985 | 8 / 18 / 39 ms | 7 / 14 / 22 ms |
+| 5.000 (cada 20 s, 2 min) | 250 | ingenua | 29.997 de 29.997 | 9 / 28 / 43 ms | 21 / 30 / 37 ms |
+
+- **Con los 500 choferes del enunciado, las dos versiones dan lo mismo.** El tiempo de una búsqueda lo dominan la red, la autenticación y el pool, no la consulta.
+- **Con 5.000 la ingenua ya es unas 3 veces más lenta** (p50 de 21 ms contra 7 ms), y sus envíos también empeoran, porque la cuenta de distancias corre en el event loop y frena a los demás pedidos. Con 50.000 la diferencia sería la de la tabla anterior.
+- **Una corrida con índice y 5.000 choferes falló:** el 31% de los envíos terminó en 500 con `timeout exceeded when trying to connect`, con esperas de hasta 27 s. Coincidió con un autovacuum de las tablas, y repetida en las mismas condiciones salió sin errores (la fila de la tabla). No se pudo reproducir, así que la causa no está demostrada. Mientras corría, las conexiones esperaban en `WalSync` y `WALWrite`, es decir, en escribir cada commit a disco. Lo más probable es que el disco de Docker Desktop se trabara unos segundos. Sea cual sea la causa, el riesgo es real: el pool tiene 10 conexiones y espera 2 s por una libre, así que una demora de la base de más de 2 s se convierte en errores 500 para todos los pedidos, no solo para los lentos. Queda para las mediciones de #24.
+
 ## Decisión
 
 **Opción A: PostGIS con índice GiST**, con estas decisiones de diseño:
