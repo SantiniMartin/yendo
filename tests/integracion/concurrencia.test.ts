@@ -6,6 +6,7 @@ import { ChoferRepositorioPg } from '../../src/infra/db/chofer-repositorio-pg.js
 import { migrar } from '../../src/infra/db/migrar.js';
 import { UsuarioRepositorioPg } from '../../src/infra/db/usuario-repositorio-pg.js';
 import { ViajeRepositorioPg } from '../../src/infra/db/viaje-repositorio-pg.js';
+import { ESTIMACION_DE_PRUEBA } from '../ayudantes/viajes.js';
 
 // Tests concurrentes del problema central (#17), contra PostgreSQL de verdad:
 // cada aceptación usa su propia conexión, así que las transacciones corren
@@ -75,6 +76,7 @@ function crearViaje() {
     pasajeroId,
     origen: { lat: -34.6037, lng: -58.3816 },
     destino: { lat: -34.5986, lng: -58.4202 },
+    estimacion: ESTIMACION_DE_PRUEBA,
   });
 }
 

@@ -9,6 +9,7 @@ import {
   type EstadoViaje,
   type Viaje,
 } from '../../src/dominio/viaje.js';
+import { ESTIMACION_DE_PRUEBA } from '../ayudantes/viajes.js';
 
 // Tests de dominio: corren sin base de datos ni servidor HTTP (enunciado 4.8).
 
@@ -34,6 +35,7 @@ const NUEVO = {
   pasajeroId: 'p1',
   origen: { lat: -34.6037, lng: -58.3816 },
   destino: { lat: -34.5986, lng: -58.4202 },
+  estimacion: ESTIMACION_DE_PRUEBA,
 };
 
 // Las transiciones válidas escritas a mano, separadas de la tabla del código.

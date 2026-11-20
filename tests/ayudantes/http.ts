@@ -4,6 +4,7 @@ import type { Usuario } from '../../src/dominio/usuario.js';
 import type { Viaje } from '../../src/dominio/viaje.js';
 import { dependenciasDePrueba } from './dependencias.js';
 import { SIN_LIMITES } from './limites.js';
+import { DESTINO_DE_PRUEBA, ORIGEN_DE_PRUEBA } from './viajes.js';
 
 export const CONTRASENA = 'clave-de-prueba';
 
@@ -52,13 +53,17 @@ export function appDePrueba() {
     return { usuario, token: await login(email) };
   }
 
-  // Directo en el repositorio, hasta que exista POST /viajes (#15).
+  // Pide un viaje por la API, como lo haría el pasajero, y devuelve el viaje
+  // del dominio (con sus fechas como Date).
   async function crearViaje(pasajero: Sesion): Promise<Viaje> {
-    return deps.viajes.crear({
-      pasajeroId: pasajero.usuario.id,
-      origen: { lat: -34.6037, lng: -58.3816 },
-      destino: { lat: -34.5986, lng: -58.4202 },
-    });
+    const respuesta = await request(app)
+      .post('/viajes')
+      .set('Authorization', `Bearer ${pasajero.token}`)
+      .send({ origen: ORIGEN_DE_PRUEBA, destino: DESTINO_DE_PRUEBA });
+    if (respuesta.status !== 201) throw new Error(`Pedir el viaje falló: ${JSON.stringify(respuesta.body)}`);
+
+    const viaje = await deps.viajes.buscarPorId(respuesta.body.id);
+    return viaje!;
   }
 
   return { app, deps, crearUsuario, crearChofer, crearViaje };

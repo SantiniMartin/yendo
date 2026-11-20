@@ -4,6 +4,7 @@
 
 import { ChoferNoDisponible, ChoferNoHabilitado } from './chofer.js';
 import type { Punto } from './puertos/distancias.js';
+import type { Estimacion } from './tarifa.js';
 
 // Los ocho estados que pide el enunciado.
 export type EstadoViaje =
@@ -30,7 +31,8 @@ export interface CambioDeEstado {
   motivo: string | null;
 }
 
-// La tarifa se suma en #15.
+// La tarifa final se suma en #27: por ahora el viaje tiene la estimación que
+// se calculó al pedirlo (src/dominio/tarifa.ts).
 export interface Viaje {
   id: string;
   pasajeroId: string;
@@ -38,6 +40,7 @@ export interface Viaje {
   choferId: string | null;
   origen: Punto;
   destino: Punto;
+  estimacion: Estimacion;
   estado: EstadoViaje;
   historial: CambioDeEstado[];
 }
@@ -47,6 +50,7 @@ export interface DatosViajeNuevo {
   pasajeroId: string;
   origen: Punto;
   destino: Punto;
+  estimacion: Estimacion;
 }
 
 // Una fila de la tabla de transiciones: desde qué estado, hacia cuál y

@@ -44,6 +44,12 @@ export function puedeAceptarViajes(solicitante: Solicitante): boolean {
   return solicitante.rol === 'chofer';
 }
 
+// Solo los pasajeros piden viajes. El pasajero del viaje sale del token, nunca
+// del cuerpo del pedido.
+export function puedePedirViajes(solicitante: Solicitante): boolean {
+  return solicitante.rol === 'pasajero';
+}
+
 // Que el viaje sea suyo lo chequea cancelarComoPasajero. La cancelación del
 // chofer y la del operador (que elige a pedido de quién) quedan para después.
 export function puedeCancelarComoPasajero(solicitante: Solicitante): boolean {

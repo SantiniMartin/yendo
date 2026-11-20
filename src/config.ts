@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { PERSISTENCIAS, type Persistencia } from './composicion.js';
+import { PARAMETROS_TARIFA_POR_DEFECTO as TARIFA, type ParametrosTarifa } from './dominio/tarifa.js';
 import { LIMITES_POR_DEFECTO, type LimitesDeTasa } from './infra/http/seguridad.js';
 import { NIVELES_DE_LOG, type NivelDeLog } from './infra/registro.js';
 
@@ -28,6 +29,8 @@ export interface Config {
   limites: LimitesDeTasa;
   // Cuántos proxies hay delante del servidor.
   proxiesDeConfianza: number;
+  // Los precios con los que se calculan las tarifas.
+  tarifa: ParametrosTarifa;
 }
 
 // Un origen es como http://localhost:5173: protocolo, servidor y puerto, sin
@@ -49,12 +52,12 @@ function separarPorComas(texto: string): string[] {
     .filter((parte) => parte !== '');
 }
 
-// Un número entero mayor a cero, con su valor por defecto.
-const enteroPositivo = (porDefecto: number) =>
+// Un número entero mayor o igual a `minimo`, con su valor por defecto.
+const entero = (porDefecto: number, minimo: number) =>
   z.coerce
     .number({ error: 'tiene que ser un número' })
     .int('tiene que ser un número entero')
-    .positive('tiene que ser mayor a cero')
+    .min(minimo, minimo === 0 ? 'no puede ser negativo' : 'tiene que ser mayor a cero')
     .default(porDefecto);
 
 // El esquema describe cada variable: su tipo, sus límites y su valor por
@@ -98,14 +101,16 @@ const esquema = z
         ),
       ),
     // Cuántos pedidos por IP: en las ventanas de LIMITES_POR_DEFECTO.
-    LIMITE_AUTENTICACION_MAX: enteroPositivo(LIMITES_POR_DEFECTO.autenticacion.maxPedidos),
-    LIMITE_COSTOSOS_MAX: enteroPositivo(LIMITES_POR_DEFECTO.costosos.maxPedidos),
-    LIMITE_GENERAL_MAX: enteroPositivo(LIMITES_POR_DEFECTO.general.maxPedidos),
-    PROXIES_DE_CONFIANZA: z.coerce
-      .number({ error: 'tiene que ser un número' })
-      .int('tiene que ser un número entero')
-      .min(0, 'no puede ser negativo')
-      .default(0),
+    LIMITE_AUTENTICACION_MAX: entero(LIMITES_POR_DEFECTO.autenticacion.maxPedidos, 1),
+    LIMITE_COSTOSOS_MAX: entero(LIMITES_POR_DEFECTO.costosos.maxPedidos, 1),
+    LIMITE_GENERAL_MAX: entero(LIMITES_POR_DEFECTO.general.maxPedidos, 1),
+    PROXIES_DE_CONFIANZA: entero(0, 0),
+    // Tarifa: en centavos, y la distancia máxima en kilómetros.
+    TARIFA_BASE_CENTAVOS: entero(TARIFA.baseCentavos, 0),
+    TARIFA_POR_KM_CENTAVOS: entero(TARIFA.porKmCentavos, 0),
+    TARIFA_POR_MINUTO_CENTAVOS: entero(TARIFA.porMinutoCentavos, 0),
+    TARIFA_MINIMA_CENTAVOS: entero(TARIFA.minimaCentavos, 0),
+    DISTANCIA_MAXIMA_KM: entero(TARIFA.distanciaMaximaMetros / 1000, 1),
     LOG_LEVEL: z.enum(NIVELES_DE_LOG, { error: `tiene que ser ${NIVELES_DE_LOG.join(', ')}` }).default('info'),
   })
   // Una regla que mira dos variables a la vez.
@@ -148,5 +153,12 @@ export function leerConfig(entorno: NodeJS.ProcessEnv = process.env): Config {
       general: { ...LIMITES_POR_DEFECTO.general, maxPedidos: datos.LIMITE_GENERAL_MAX },
     },
     proxiesDeConfianza: datos.PROXIES_DE_CONFIANZA,
+    tarifa: {
+      baseCentavos: datos.TARIFA_BASE_CENTAVOS,
+      porKmCentavos: datos.TARIFA_POR_KM_CENTAVOS,
+      porMinutoCentavos: datos.TARIFA_POR_MINUTO_CENTAVOS,
+      minimaCentavos: datos.TARIFA_MINIMA_CENTAVOS,
+      distanciaMaximaMetros: datos.DISTANCIA_MAXIMA_KM * 1000,
+    },
   };
 }
