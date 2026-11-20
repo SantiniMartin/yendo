@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   puedeAceptarViajes,
+  puedeBuscarChoferesCercanos,
   puedeCambiarDisponibilidad,
   puedeCancelarComoPasajero,
+  puedeEnviarUbicacion,
   puedeHabilitarChoferes,
   puedeListarChoferesPendientes,
   puedeVerChofer,
@@ -109,4 +111,23 @@ describe('reglas de la aceptación de viajes', () => {
       expect(puedeCambiarDisponibilidad(yo(rol), OTRO)).toBe(false);
     },
   );
+});
+
+// [rol, ¿manda su propia ubicación?, ¿busca choferes cercanos?] (#19)
+const UBICACIONES: [Rol, boolean, boolean][] = [
+  ['pasajero', false, false],
+  ['chofer', true, false],
+  ['operador', false, true],
+  ['admin', false, true],
+];
+
+describe('reglas de las ubicaciones', () => {
+  it.each(UBICACIONES)('%s: envía la suya=%s, busca cercanos=%s', (rol, envia, busca) => {
+    expect(puedeEnviarUbicacion(yo(rol), 'yo')).toBe(envia);
+    expect(puedeBuscarChoferesCercanos(yo(rol))).toBe(busca);
+  });
+
+  it.each(['pasajero', 'chofer', 'operador', 'admin'] as Rol[])('%s no manda la ubicación de otro chofer', (rol) => {
+    expect(puedeEnviarUbicacion(yo(rol), OTRO)).toBe(false);
+  });
 });
