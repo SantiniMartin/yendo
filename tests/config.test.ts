@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ConfiguracionInvalida, leerConfig } from '../src/config.js';
 import { PARAMETROS_TARIFA_POR_DEFECTO } from '../src/dominio/tarifa.js';
+import { LIMITES_POR_DEFECTO } from '../src/infra/http/seguridad.js';
 import { SECRETO_TESTS } from './ayudantes/dependencias.js';
 
 // Las variables mínimas para que la configuración sea válida.
@@ -28,6 +29,9 @@ describe('leerConfig', () => {
       plazoApagadoMs: 10_000,
       rutasDePrueba: false,
       nivelLog: 'info',
+      origenesCors: [],
+      limites: LIMITES_POR_DEFECTO,
+      proxiesDeConfianza: 0,
       tarifa: PARAMETROS_TARIFA_POR_DEFECTO,
     });
   });
@@ -54,6 +58,55 @@ describe('leerConfig', () => {
   it('LOG_LEVEL acepta los niveles de pino y rechaza otros', () => {
     expect(leerConfig({ ...BASE, LOG_LEVEL: 'debug' }).nivelLog).toBe('debug');
     expect(mensajeDeError({ ...BASE, LOG_LEVEL: 'mucho' })).toContain('LOG_LEVEL');
+  });
+
+  describe('seguridad', () => {
+    it('CORS_ORIGENES se separa por comas, sin espacios ni vacíos', () => {
+      const { origenesCors } = leerConfig({
+        ...BASE,
+        CORS_ORIGENES: ' http://localhost:5173 , https://yendo.example.com ,, ',
+      });
+
+      expect(origenesCors).toEqual(['http://localhost:5173', 'https://yendo.example.com']);
+    });
+
+    it('CORS_ORIGENES no acepta un comodín ni algo que no es un origen', () => {
+      const invalidos = ['*', 'localhost:5173', 'http://sitio.com/', 'http://sitio.com/ruta', 'ftp://sitio.com', 'sitio'];
+
+      for (const valor of invalidos) {
+        expect(mensajeDeError({ ...BASE, CORS_ORIGENES: valor }), valor).toContain('CORS_ORIGENES');
+      }
+      // Basta con uno malo en la lista.
+      expect(mensajeDeError({ ...BASE, CORS_ORIGENES: 'http://localhost:5173,*' })).toContain('CORS_ORIGENES');
+    });
+
+    it('los límites de tasa se cambian con variables de entorno y conservan su ventana', () => {
+      const { limites } = leerConfig({
+        ...BASE,
+        LIMITE_AUTENTICACION_MAX: '5',
+        LIMITE_COSTOSOS_MAX: '60',
+        LIMITE_GENERAL_MAX: '1000',
+      });
+
+      expect(limites.autenticacion).toEqual({ ...LIMITES_POR_DEFECTO.autenticacion, maxPedidos: 5 });
+      expect(limites.costosos).toEqual({ ...LIMITES_POR_DEFECTO.costosos, maxPedidos: 60 });
+      expect(limites.general).toEqual({ ...LIMITES_POR_DEFECTO.general, maxPedidos: 1000 });
+    });
+
+    it('rechaza un límite de tasa que no es un entero mayor a cero', () => {
+      for (const variable of ['LIMITE_AUTENTICACION_MAX', 'LIMITE_COSTOSOS_MAX', 'LIMITE_GENERAL_MAX']) {
+        for (const valor of ['0', '-1', '1.5', 'muchos']) {
+          expect(mensajeDeError({ ...BASE, [variable]: valor }), `${variable}=${valor}`).toContain(variable);
+        }
+      }
+    });
+
+    it('PROXIES_DE_CONFIANZA es un entero de cero para arriba', () => {
+      expect(leerConfig({ ...BASE, PROXIES_DE_CONFIANZA: '1' }).proxiesDeConfianza).toBe(1);
+      for (const valor of ['-1', '1.5', 'uno']) {
+        expect(mensajeDeError({ ...BASE, PROXIES_DE_CONFIANZA: valor }), valor).toContain('PROXIES_DE_CONFIANZA');
+      }
+    });
   });
 
   it('los parámetros de la tarifa se pueden cambiar con variables de entorno', () => {

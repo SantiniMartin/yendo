@@ -11,12 +11,14 @@ import { autenticar, usuarioAutenticado } from './autenticacion.js';
 import { responderError } from './errores.js';
 import { esquemaDisponibilidad } from './esquemas.js';
 import { choferPublico } from './respuestas.js';
+import { idDeRuta, sinConsulta } from './validacion.js';
 
 const SIN_PERMISO = 'No tenés permiso para esta operación';
 
 export function rutasChoferes(deps: DependenciasAutenticacion & DependenciasViajes): Router {
   const rutas = Router();
   rutas.use(autenticar(deps));
+  rutas.use(sinConsulta);
 
   // Va antes de /:id: si no, Express tomaría "pendientes" como un id.
   rutas.get('/pendientes', async (_req, res) => {
@@ -29,11 +31,11 @@ export function rutasChoferes(deps: DependenciasAutenticacion & DependenciasViaj
   });
 
   rutas.get('/:id', async (req, res) => {
-    if (!puedeVerChofer(usuarioAutenticado(res), req.params.id)) {
+    if (!puedeVerChofer(usuarioAutenticado(res), idDeRuta(req))) {
       return responderError(res, 404, 'no_encontrado', 'No encontrado');
     }
 
-    const chofer = await deps.choferes.buscarPorUsuarioId(req.params.id);
+    const chofer = await deps.choferes.buscarPorUsuarioId(idDeRuta(req));
     if (!chofer) return responderError(res, 404, 'no_encontrado', 'No encontrado');
     res.json(choferPublico(chofer));
   });
@@ -42,21 +44,21 @@ export function rutasChoferes(deps: DependenciasAutenticacion & DependenciasViaj
     if (!puedeHabilitarChoferes(usuarioAutenticado(res))) {
       return responderError(res, 403, 'sin_permiso', SIN_PERMISO);
     }
-    res.json(choferPublico(await habilitarChofer(deps, req.params.id)));
+    res.json(choferPublico(await habilitarChofer(deps, idDeRuta(req))));
   });
 
   rutas.put('/:id/disponibilidad', async (req, res) => {
     const solicitante = usuarioAutenticado(res);
-    if (!puedeCambiarDisponibilidad(solicitante, req.params.id)) {
+    if (!puedeCambiarDisponibilidad(solicitante, idDeRuta(req))) {
       // El personal puede ver al chofer, pero no decidir por él: 403. Para el
       // resto es un recurso ajeno: 404.
-      return puedeVerChofer(solicitante, req.params.id)
+      return puedeVerChofer(solicitante, idDeRuta(req))
         ? responderError(res, 403, 'sin_permiso', SIN_PERMISO)
         : responderError(res, 404, 'no_encontrado', 'No encontrado');
     }
 
     const { disponible } = esquemaDisponibilidad.parse(req.body);
-    res.json(choferPublico(await cambiarDisponibilidad(deps, req.params.id, disponible)));
+    res.json(choferPublico(await cambiarDisponibilidad(deps, idDeRuta(req), disponible)));
   });
 
   return rutas;

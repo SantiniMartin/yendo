@@ -11,7 +11,9 @@ async function erroresDeImport(codigo: string, archivo: string): Promise<string[
     .map((m) => m.message);
 }
 
-describe('arquitectura hexagonal', () => {
+// ESLint arranca con el proyecto entero la primera vez (casi 6 s hoy): el límite
+// normal de 5 s de vitest no alcanza y el test fallaría sin que la regla esté rota.
+describe('arquitectura hexagonal', { timeout: 30_000 }, () => {
   it.each([
     "import express from 'express';",
     "import pg from 'pg';",

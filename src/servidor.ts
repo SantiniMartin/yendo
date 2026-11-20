@@ -28,7 +28,12 @@ try {
 
 const dependencias = crearDependencias(config);
 const registro = dependencias.registro;
-const app = crearApp(dependencias, { rutasDePrueba: config.rutasDePrueba });
+const app = crearApp(dependencias, {
+  rutasDePrueba: config.rutasDePrueba,
+  origenesCors: config.origenesCors,
+  limites: config.limites,
+  proxiesDeConfianza: config.proxiesDeConfianza,
+});
 
 // En Express 5 este callback también se llama si no se pudo abrir el
 // puerto (por ejemplo, EADDRINUSE): en ese caso hay que salir con error.

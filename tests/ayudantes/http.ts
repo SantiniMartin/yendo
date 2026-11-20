@@ -3,6 +3,7 @@ import { crearApp } from '../../src/app.js';
 import type { Usuario } from '../../src/dominio/usuario.js';
 import type { Viaje } from '../../src/dominio/viaje.js';
 import { dependenciasDePrueba } from './dependencias.js';
+import { SIN_LIMITES } from './limites.js';
 import { DESTINO_DE_PRUEBA, ORIGEN_DE_PRUEBA } from './viajes.js';
 
 export const CONTRASENA = 'clave-de-prueba';
@@ -17,7 +18,7 @@ export interface Sesion {
 // que se crean directo en el repositorio (como hace el seed).
 export function appDePrueba() {
   const deps = dependenciasDePrueba();
-  const app = crearApp(deps);
+  const app = crearApp(deps, { limites: SIN_LIMITES });
   let siguiente = 0;
 
   async function login(email: string): Promise<string> {

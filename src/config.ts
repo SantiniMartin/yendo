@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { PERSISTENCIAS, type Persistencia } from './composicion.js';
 import { PARAMETROS_TARIFA_POR_DEFECTO as TARIFA, type ParametrosTarifa } from './dominio/tarifa.js';
+import { LIMITES_POR_DEFECTO, type LimitesDeTasa } from './infra/http/seguridad.js';
 import { NIVELES_DE_LOG, type NivelDeLog } from './infra/registro.js';
 
 // La configuración del servidor, leída y validada una sola vez al arrancar.
@@ -22,12 +23,36 @@ export interface Config {
   rutasDePrueba: boolean;
   // Cuánto detalle se escribe en los logs.
   nivelLog: NivelDeLog;
+  // Orígenes (páginas web) que pueden llamar a la API desde un navegador.
+  origenesCors: string[];
+  // Cuántos pedidos se aceptan por IP en cada ventana de tiempo.
+  limites: LimitesDeTasa;
+  // Cuántos proxies hay delante del servidor.
+  proxiesDeConfianza: number;
   // Los precios con los que se calculan las tarifas.
   tarifa: ParametrosTarifa;
 }
 
-// Un número entero mayor o igual a `minimo`, con su valor por defecto. Lo usan
-// los parámetros de la tarifa.
+// Un origen es como http://localhost:5173: protocolo, servidor y puerto, sin
+// barra final ni ruta. Un comodín como * no es un origen: es "todos".
+function esOrigenValido(texto: string): boolean {
+  try {
+    const url = new URL(texto);
+    return (url.protocol === 'http:' || url.protocol === 'https:') && url.origin === texto;
+  } catch {
+    return false;
+  }
+}
+
+// "a, b,c" -> ['a', 'b', 'c'], sin vacíos.
+function separarPorComas(texto: string): string[] {
+  return texto
+    .split(',')
+    .map((parte) => parte.trim())
+    .filter((parte) => parte !== '');
+}
+
+// Un número entero mayor o igual a `minimo`, con su valor por defecto.
 const entero = (porDefecto: number, minimo: number) =>
   z.coerce
     .number({ error: 'tiene que ser un número' })
@@ -63,6 +88,23 @@ const esquema = z
       .default(10_000),
     // Las variables llegan como texto: solo "true" lo activa.
     RUTAS_DE_PRUEBA: z.enum(['true', 'false'], { error: 'tiene que ser true o false' }).default('false'),
+    // Orígenes permitidos, separados por comas. Sin definir: ninguno.
+    CORS_ORIGENES: z
+      .string()
+      .default('')
+      .transform(separarPorComas)
+      .pipe(
+        z.array(
+          z.string().refine(esOrigenValido, {
+            error: 'cada origen tiene que ser como http://localhost:5173 (sin barra final y sin *)',
+          }),
+        ),
+      ),
+    // Cuántos pedidos por IP: en las ventanas de LIMITES_POR_DEFECTO.
+    LIMITE_AUTENTICACION_MAX: entero(LIMITES_POR_DEFECTO.autenticacion.maxPedidos, 1),
+    LIMITE_COSTOSOS_MAX: entero(LIMITES_POR_DEFECTO.costosos.maxPedidos, 1),
+    LIMITE_GENERAL_MAX: entero(LIMITES_POR_DEFECTO.general.maxPedidos, 1),
+    PROXIES_DE_CONFIANZA: entero(0, 0),
     // Tarifa: en centavos, y la distancia máxima en kilómetros.
     TARIFA_BASE_CENTAVOS: entero(TARIFA.baseCentavos, 0),
     TARIFA_POR_KM_CENTAVOS: entero(TARIFA.porKmCentavos, 0),
@@ -104,6 +146,13 @@ export function leerConfig(entorno: NodeJS.ProcessEnv = process.env): Config {
     plazoApagadoMs: datos.PLAZO_APAGADO_MS,
     rutasDePrueba: datos.RUTAS_DE_PRUEBA === 'true',
     nivelLog: datos.LOG_LEVEL,
+    origenesCors: datos.CORS_ORIGENES,
+    limites: {
+      autenticacion: { ...LIMITES_POR_DEFECTO.autenticacion, maxPedidos: datos.LIMITE_AUTENTICACION_MAX },
+      costosos: { ...LIMITES_POR_DEFECTO.costosos, maxPedidos: datos.LIMITE_COSTOSOS_MAX },
+      general: { ...LIMITES_POR_DEFECTO.general, maxPedidos: datos.LIMITE_GENERAL_MAX },
+    },
+    proxiesDeConfianza: datos.PROXIES_DE_CONFIANZA,
     tarifa: {
       baseCentavos: datos.TARIFA_BASE_CENTAVOS,
       porKmCentavos: datos.TARIFA_POR_KM_CENTAVOS,
