@@ -1,5 +1,6 @@
 import type { Pool, PoolClient } from 'pg';
 import { ChoferNoDisponible, ChoferNoHabilitado } from '../../dominio/chofer.js';
+import { eventoDeCambio, eventoDeSolicitud } from '../../dominio/eventos.js';
 import {
   AsignarSinAceptar,
   ViajeNoEncontrado,
@@ -17,6 +18,7 @@ import {
   type Viaje,
 } from '../../dominio/viaje.js';
 import { esUuid, esViolacionUnica } from './errores-pg.js';
+import { insertarEvento } from './outbox-pg.js';
 import { enTransaccion } from './transaccion.js';
 
 interface FilaViaje {
@@ -52,26 +54,32 @@ type Conexion = Pool | PoolClient;
 export class ViajeRepositorioPg implements ViajeRepositorio {
   constructor(private readonly pool: Pool) {}
 
+  // El viaje y su evento ViajeSolicitado, juntos o ninguno.
   async crear(datos: NuevoViaje): Promise<Viaje> {
-    const { rows } = await this.pool.query<FilaViaje>(
-      `INSERT INTO viajes (pasajero_id, origen, destino,
-                           distancia_estimada_metros, duracion_estimada_segundos, tarifa_estimada_centavos)
-       VALUES ($1, ST_SetSRID(ST_MakePoint($3, $2), 4326)::geography,
-                   ST_SetSRID(ST_MakePoint($5, $4), 4326)::geography,
-                   $6, $7, $8)
-       RETURNING ${COLUMNAS}`,
-      [
-        datos.pasajeroId,
-        datos.origen.lat,
-        datos.origen.lng,
-        datos.destino.lat,
-        datos.destino.lng,
-        datos.estimacion.metros,
-        datos.estimacion.segundos,
-        datos.estimacion.tarifaCentavos,
-      ],
-    );
-    return aViaje(rows[0]!, []);
+    return enTransaccion(this.pool, async (cliente) => {
+      const { rows } = await cliente.query<FilaViaje>(
+        `INSERT INTO viajes (pasajero_id, origen, destino, creado_en,
+                             distancia_estimada_metros, duracion_estimada_segundos, tarifa_estimada_centavos)
+         VALUES ($1, ST_SetSRID(ST_MakePoint($3, $2), 4326)::geography,
+                     ST_SetSRID(ST_MakePoint($5, $4), 4326)::geography,
+                     $6, $7, $8, $9)
+         RETURNING ${COLUMNAS}`,
+        [
+          datos.pasajeroId,
+          datos.origen.lat,
+          datos.origen.lng,
+          datos.destino.lat,
+          datos.destino.lng,
+          datos.solicitadoEn,
+          datos.estimacion.metros,
+          datos.estimacion.segundos,
+          datos.estimacion.tarifaCentavos,
+        ],
+      );
+      const viaje = aViaje(rows[0]!, []);
+      await insertarEvento(cliente, eventoDeSolicitud(viaje, datos.solicitadoEn));
+      return viaje;
+    });
   }
 
   async buscarPorId(id: string): Promise<Viaje | null> {
@@ -165,7 +173,8 @@ async function leerViaje(conexion: Conexion, id: string, bloquear: boolean): Pro
 }
 
 // Guarda el estado nuevo y solo la última entrada del historial: las
-// anteriores ya están y no se tocan.
+// anteriores ya están y no se tocan. También su evento, si tiene, en la misma
+// transacción (#41).
 async function guardarCambio(cliente: PoolClient, viaje: Viaje): Promise<void> {
   const cambio = viaje.historial.at(-1)!;
   await cliente.query('UPDATE viajes SET estado = $2, chofer_id = $3 WHERE id = $1', [
@@ -178,6 +187,8 @@ async function guardarCambio(cliente: PoolClient, viaje: Viaje): Promise<void> {
      VALUES ($1, $2, $3, $4, $5, $6)`,
     [viaje.id, cambio.desde, cambio.hacia, cambio.actor, cambio.fecha, cambio.motivo],
   );
+  const evento = eventoDeCambio(viaje);
+  if (evento) await insertarEvento(cliente, evento);
 }
 
 function aViaje(fila: FilaViaje, historial: FilaCambio[]): Viaje {

@@ -178,6 +178,7 @@ export function probarContratoUbicacionRepositorio(nombre: string, crear: () => 
           origen: OBELISCO,
           destino: DESTINO_DE_PRUEBA,
           estimacion: ESTIMACION_DE_PRUEBA,
+          solicitadoEn: AHORA,
         });
 
         await repos.viajes.aceptar(viaje.id, enViaje, AHORA);

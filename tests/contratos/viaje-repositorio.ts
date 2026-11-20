@@ -43,6 +43,7 @@ export function probarContratoViajeRepositorio(nombre: string, crear: () => Prom
         origen: { lat: -34.6037, lng: -58.3816 },
         destino: { lat: -34.5986, lng: -58.4202 },
         estimacion: ESTIMACION_DE_PRUEBA,
+        solicitadoEn: FECHA,
       };
     });
 
@@ -60,8 +61,11 @@ export function probarContratoViajeRepositorio(nombre: string, crear: () => Prom
     describe('crear y buscar', () => {
       it('crea el viaje solicitado, sin chofer y sin historial', async () => {
         const viaje = await repos.viajes.crear(pedido);
+        // La fecha de la solicitud no es parte del viaje: va en su evento (#41).
+        const { pasajeroId, origen, destino, estimacion } = pedido;
 
-        expect(viaje).toMatchObject({ ...pedido, choferId: null, estado: 'solicitado', historial: [] });
+        expect(viaje).toMatchObject({ pasajeroId, origen, destino, estimacion, choferId: null, estado: 'solicitado' });
+        expect(viaje.historial).toEqual([]);
         expect(await repos.viajes.buscarPorId(viaje.id)).toEqual(viaje);
       });
 

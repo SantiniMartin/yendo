@@ -1,12 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { ChoferRepositorioMemoria } from '../../src/infra/memoria/chofer-repositorio-memoria.js';
+import { DeduplicadorMemoria } from '../../src/infra/memoria/deduplicador-memoria.js';
 import { NotificadorMemoria } from '../../src/infra/memoria/notificador-memoria.js';
+import { OutboxMemoria } from '../../src/infra/memoria/outbox-memoria.js';
 import { PagosSimulados } from '../../src/infra/memoria/pagos-simulados.js';
 import { RelojFijo } from '../../src/infra/memoria/reloj-fijo.js';
 import { UbicacionRepositorioMemoria } from '../../src/infra/memoria/ubicacion-repositorio-memoria.js';
 import { UsuarioRepositorioMemoria } from '../../src/infra/memoria/usuario-repositorio-memoria.js';
 import { ViajeRepositorioMemoria } from '../../src/infra/memoria/viaje-repositorio-memoria.js';
 import { probarContratoChoferRepositorio } from '../contratos/chofer-repositorio.js';
+import { probarContratoDeduplicador } from '../contratos/deduplicador.js';
+import { probarContratoOutbox } from '../contratos/outbox.js';
 import { probarContratoUbicacionRepositorio } from '../contratos/ubicacion-repositorio.js';
 import { probarContratoUsuarioRepositorio } from '../contratos/usuario-repositorio.js';
 import { probarContratoViajeRepositorio } from '../contratos/viaje-repositorio.js';
@@ -21,15 +25,24 @@ probarContratoChoferRepositorio('memoria', async () => {
 probarContratoViajeRepositorio('memoria', async () => {
   const usuarios = new UsuarioRepositorioMemoria();
   const choferes = new ChoferRepositorioMemoria(usuarios);
-  return { usuarios, choferes, viajes: new ViajeRepositorioMemoria(choferes) };
+  return { usuarios, choferes, viajes: new ViajeRepositorioMemoria(choferes, new OutboxMemoria()) };
 });
 
 probarContratoUbicacionRepositorio('memoria', async () => {
   const usuarios = new UsuarioRepositorioMemoria();
   const choferes = new ChoferRepositorioMemoria(usuarios);
-  const viajes = new ViajeRepositorioMemoria(choferes);
+  const viajes = new ViajeRepositorioMemoria(choferes, new OutboxMemoria());
   return { usuarios, choferes, viajes, ubicaciones: new UbicacionRepositorioMemoria(choferes, viajes) };
 });
+
+probarContratoOutbox('memoria', async () => {
+  const usuarios = new UsuarioRepositorioMemoria();
+  const choferes = new ChoferRepositorioMemoria(usuarios);
+  const outbox = new OutboxMemoria();
+  return { usuarios, choferes, outbox, viajes: new ViajeRepositorioMemoria(choferes, outbox) };
+});
+
+probarContratoDeduplicador('memoria', async () => new DeduplicadorMemoria());
 
 describe('RelojFijo', () => {
   it('marca la misma hora hasta que se lo adelanta', () => {
