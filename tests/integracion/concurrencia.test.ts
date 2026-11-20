@@ -77,6 +77,7 @@ function crearViaje() {
     origen: { lat: -34.6037, lng: -58.3816 },
     destino: { lat: -34.5986, lng: -58.4202 },
     estimacion: ESTIMACION_DE_PRUEBA,
+    solicitadoEn: FECHA,
   });
 }
 
