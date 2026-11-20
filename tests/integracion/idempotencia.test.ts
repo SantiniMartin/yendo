@@ -6,6 +6,7 @@ import { crearApp } from '../../src/app.js';
 import { crearDependencias } from '../../src/composicion.js';
 import { migrar } from '../../src/infra/db/migrar.js';
 import { SECRETO_TESTS } from '../ayudantes/dependencias.js';
+import { SIN_LIMITES } from '../ayudantes/limites.js';
 import { DESTINO_DE_PRUEBA, ORIGEN_DE_PRUEBA } from '../ayudantes/viajes.js';
 
 const url = process.env.TEST_DATABASE_URL;
@@ -26,7 +27,9 @@ describe('Idempotency-Key contra PostgreSQL', () => {
     jwtDuracionMinutos: 60,
     nivelLog: 'silent',
   });
-  const app = crearApp(dependencias);
+  // Sin límite de tasa: este test manda 50 pedidos a la vez desde la misma IP,
+  // y lo que se prueba es la idempotencia, no el límite (ver tests/seguridad/).
+  const app = crearApp(dependencias, { limites: SIN_LIMITES });
   let pasajeroId: string;
   let token: string;
 
