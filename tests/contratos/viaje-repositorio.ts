@@ -10,6 +10,8 @@ import {
 } from '../../src/dominio/puertos/viajes.js';
 import { MotivoObligatorio, TransicionInvalida, ViajeNoDisponible } from '../../src/dominio/viaje.js';
 
+import { ESTIMACION_DE_PRUEBA } from '../ayudantes/viajes.js';
+
 export interface RepositoriosViajes {
   viajes: ViajeRepositorio;
   choferes: ChoferRepositorio;
@@ -40,6 +42,7 @@ export function probarContratoViajeRepositorio(nombre: string, crear: () => Prom
         pasajeroId: pasajero.id,
         origen: { lat: -34.6037, lng: -58.3816 },
         destino: { lat: -34.5986, lng: -58.4202 },
+        estimacion: ESTIMACION_DE_PRUEBA,
       };
     });
 
@@ -60,6 +63,13 @@ export function probarContratoViajeRepositorio(nombre: string, crear: () => Prom
 
         expect(viaje).toMatchObject({ ...pedido, choferId: null, estado: 'solicitado', historial: [] });
         expect(await repos.viajes.buscarPorId(viaje.id)).toEqual(viaje);
+      });
+
+      it('guarda la estimación y la devuelve igual al buscar el viaje', async () => {
+        const viaje = await repos.viajes.crear(pedido);
+
+        expect(viaje.estimacion).toEqual(pedido.estimacion);
+        expect((await repos.viajes.buscarPorId(viaje.id))?.estimacion).toEqual(pedido.estimacion);
       });
 
       it('devuelve null para un id que no existe o no es válido', async () => {

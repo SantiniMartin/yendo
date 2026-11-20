@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { PERSISTENCIAS, type Persistencia } from './composicion.js';
+import { PARAMETROS_TARIFA_POR_DEFECTO as TARIFA, type ParametrosTarifa } from './dominio/tarifa.js';
 import { NIVELES_DE_LOG, type NivelDeLog } from './infra/registro.js';
 
 // La configuración del servidor, leída y validada una sola vez al arrancar.
@@ -21,7 +22,18 @@ export interface Config {
   rutasDePrueba: boolean;
   // Cuánto detalle se escribe en los logs.
   nivelLog: NivelDeLog;
+  // Los precios con los que se calculan las tarifas.
+  tarifa: ParametrosTarifa;
 }
+
+// Un número entero mayor o igual a `minimo`, con su valor por defecto. Lo usan
+// los parámetros de la tarifa.
+const entero = (porDefecto: number, minimo: number) =>
+  z.coerce
+    .number({ error: 'tiene que ser un número' })
+    .int('tiene que ser un número entero')
+    .min(minimo, minimo === 0 ? 'no puede ser negativo' : 'tiene que ser mayor a cero')
+    .default(porDefecto);
 
 // El esquema describe cada variable: su tipo, sus límites y su valor por
 // defecto. z.coerce.number() convierte el texto "3000" en el número 3000.
@@ -51,6 +63,12 @@ const esquema = z
       .default(10_000),
     // Las variables llegan como texto: solo "true" lo activa.
     RUTAS_DE_PRUEBA: z.enum(['true', 'false'], { error: 'tiene que ser true o false' }).default('false'),
+    // Tarifa: en centavos, y la distancia máxima en kilómetros.
+    TARIFA_BASE_CENTAVOS: entero(TARIFA.baseCentavos, 0),
+    TARIFA_POR_KM_CENTAVOS: entero(TARIFA.porKmCentavos, 0),
+    TARIFA_POR_MINUTO_CENTAVOS: entero(TARIFA.porMinutoCentavos, 0),
+    TARIFA_MINIMA_CENTAVOS: entero(TARIFA.minimaCentavos, 0),
+    DISTANCIA_MAXIMA_KM: entero(TARIFA.distanciaMaximaMetros / 1000, 1),
     LOG_LEVEL: z.enum(NIVELES_DE_LOG, { error: `tiene que ser ${NIVELES_DE_LOG.join(', ')}` }).default('info'),
   })
   // Una regla que mira dos variables a la vez.
@@ -86,5 +104,12 @@ export function leerConfig(entorno: NodeJS.ProcessEnv = process.env): Config {
     plazoApagadoMs: datos.PLAZO_APAGADO_MS,
     rutasDePrueba: datos.RUTAS_DE_PRUEBA === 'true',
     nivelLog: datos.LOG_LEVEL,
+    tarifa: {
+      baseCentavos: datos.TARIFA_BASE_CENTAVOS,
+      porKmCentavos: datos.TARIFA_POR_KM_CENTAVOS,
+      porMinutoCentavos: datos.TARIFA_POR_MINUTO_CENTAVOS,
+      minimaCentavos: datos.TARIFA_MINIMA_CENTAVOS,
+      distanciaMaximaMetros: datos.DISTANCIA_MAXIMA_KM * 1000,
+    },
   };
 }

@@ -50,3 +50,17 @@ export const esquemaDisponibilidad = z.strictObject({
 export const esquemaCancelacion = z.strictObject({
   motivo: texto(500),
 });
+
+// Un punto del mapa. Los rangos son los de las coordenadas geográficas; que un
+// número sea finito lo exige zod (no acepta NaN ni Infinity).
+const punto = z.strictObject({
+  lat: z.number().min(-90).max(90),
+  lng: z.number().min(-180).max(180),
+});
+
+// Sirve para pedir un viaje y para estimarlo. No trae precio ni pasajero: la
+// tarifa la calcula el servidor y el pasajero sale del token.
+export const esquemaPedidoDeViaje = z.strictObject({
+  origen: punto,
+  destino: punto,
+});

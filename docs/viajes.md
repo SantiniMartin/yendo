@@ -14,7 +14,7 @@ Guía de lo que dejó #16 (aceptación sin doble asignación) y #17 (tests concu
 | `viajes_un_activo_por_chofer` | Índice único parcial: un chofer no puede tener dos viajes activos. |
 | `viajes_chofer_segun_estado` | CHECK: solicitado no tiene chofer; asignado, en camino, en curso y finalizado sí. |
 
-**Todavía no hay tarifa.** La agrega #15 con una migración nueva (`0004_...sql`). Las migraciones ya integradas no se editan.
+La estimación de la tarifa la agregó #15 (`0004_tarifa.sql`), más abajo. Las migraciones ya integradas no se editan.
 
 ### Dominio
 
@@ -48,19 +48,27 @@ El seed crea un viaje solicitado de `pasajero@yendo.test` (id `6f1c2a54-8d3e-4b7
 
 **Si ya tenías la base levantada:** `npm run setup` aplica la migración `0003` y `npm run seed` deja disponible a `chofer@yendo.test`.
 
-## Cómo seguir con #15 (tarifa y solicitud de viaje)
+## Tarifa y solicitud de viaje (#15)
 
-1. **Migración `0004_tarifa.sql`:** `ALTER TABLE viajes ADD COLUMN tarifa_estimada_centavos integer NOT NULL CHECK (tarifa_estimada_centavos >= 0)`. Si la base de desarrollo ya tiene viajes (el del seed), conviene un `DEFAULT 0` o resetear con `docker compose down -v`.
-2. **Dominio:**
-   - Sumar `tarifaEstimadaCentavos` a `Viaje`, a `DatosViajeNuevo` (en `viaje.ts`) y a `NuevoViaje` (en `puertos/viajes.ts`).
-   - La función única de tarifa (invariante 7) va en el dominio y usa el puerto `Distancias`.
-3. **Repositorios:** agregar la columna en `crear()` y en `COLUMNAS` de `ViajeRepositorioPg`, y en `ViajeRepositorioMemoria`. El contrato de `tests/contratos/viaje-repositorio.ts` avisa si algo queda distinto entre los dos.
-4. **HTTP:** `POST /viajes` en `src/infra/http/rutas-viajes.ts`.
-   - Solo pasajeros: sumar una regla `puedePedirViajes` en `autorizacion.ts`.
-   - Esquema zod estricto para origen y destino (lat entre -90 y 90, lng entre -180 y 180).
-   - El `pasajeroId` sale del token, nunca del cuerpo.
-   - Responder con `viajePublico()`, sumándole la tarifa.
-5. **Tests:** reemplazar `crearViaje()` de `tests/ayudantes/http.ts` por un `POST /viajes` cuando exista.
+### Qué existe
+
+- **`src/dominio/tarifa.ts`:** la única función que calcula una tarifa (invariante 7).
+  - `calcularTarifa(trayecto, parametros)` devuelve centavos enteros: base + distancia + tiempo, nunca menos que la mínima. Lanza `ViajeDemasiadoLargo` si supera la distancia máxima.
+  - `estimarViaje(trayecto, parametros)` arma la `Estimacion` (metros, segundos y tarifa) y además rechaza el viaje de distancia cero (`ViajeSinDistancia`).
+  - `PARAMETROS_TARIFA_POR_DEFECTO`: los precios iniciales. Se cambian por variables de entorno (README, sección Configuración).
+- **`src/dominio/operaciones-viaje.ts`:** `estimarViaje()` y `solicitarViaje()`. El pedido no trae precio: el servidor consulta el puerto `Distancias` y calcula.
+- **Base (`0004_tarifa.sql`):** `viajes.distancia_estimada_metros`, `duracion_estimada_segundos` y `tarifa_estimada_centavos`. Los viajes anteriores a la migración (el del seed) quedan en 0.
+- **API:** `POST /viajes/estimar` (cuánto costaría) y `POST /viajes` (lo pide). Solo pasajeros, y el pasajero sale del token.
+
+### Cómo explicar la diferencia entre la estimación y el cálculo final
+
+El viaje guarda la distancia, el tiempo y la tarifa **estimados**. Al finalizar (#27) se llama a la misma `calcularTarifa()` con la distancia y el tiempo **reales**. Como la cuenta es una sola, la diferencia entre las dos tarifas se explica con la diferencia entre los dos recorridos, que quedan guardados.
+
+### Para quien siga
+
+- `tests/ayudantes/http.ts` ya pide los viajes por `POST /viajes` en vez de crearlos directo en el repositorio.
+- Hoy la distancia es en línea recta (`DistanciasLineaRecta`). Si se suma un servicio de mapas, va como otro adaptador del puerto `Distancias`; la tarifa no cambia.
+- Idempotency-Key en `POST /viajes` llega con #18: hoy, si el pasajero reintenta, crea dos viajes.
 
 ## Reglas para no romper la aceptación
 

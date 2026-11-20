@@ -5,6 +5,7 @@ import { ChoferNoDisponible, ChoferNoHabilitado } from '../../dominio/chofer.js'
 import { PatenteYaRegistrada } from '../../dominio/puertos/choferes.js';
 import { EmailYaRegistrado } from '../../dominio/puertos/usuarios.js';
 import { ViajeNoEncontrado } from '../../dominio/puertos/viajes.js';
+import { ViajeDemasiadoLargo, ViajeSinDistancia } from '../../dominio/tarifa.js';
 import { MotivoObligatorio, TransicionInvalida, ViajeNoDisponible } from '../../dominio/viaje.js';
 import type { Registro } from '../registro.js';
 
@@ -60,6 +61,8 @@ export function manejarErrores(registro: Registro): ErrorRequestHandler {
     if (error instanceof TransicionInvalida) return responderError(res, 409, 'transicion_invalida', error.message);
     if (error instanceof ChoferNoHabilitado) return responderError(res, 403, 'chofer_no_habilitado', error.message);
     if (error instanceof MotivoObligatorio) return responderError(res, 400, 'motivo_obligatorio', error.message);
+    if (error instanceof ViajeSinDistancia) return responderError(res, 400, 'viaje_sin_distancia', error.message);
+    if (error instanceof ViajeDemasiadoLargo) return responderError(res, 400, 'viaje_demasiado_largo', error.message);
 
     // Errores de Express con estado propio, como un JSON mal formado (400) o
     // un cuerpo demasiado grande (413).

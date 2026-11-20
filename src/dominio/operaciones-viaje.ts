@@ -1,19 +1,23 @@
-// Casos de uso de la aceptación de viajes (#16): disponibilidad del chofer,
-// aceptar y cancelar. Solo usan puertos: se prueban con los adaptadores en
+// Casos de uso de los viajes: pedirlos con su estimación de tarifa (#15) y,
+// desde #16, la disponibilidad del chofer, aceptar y cancelar. Solo usan puertos: se prueban con los adaptadores en
 // memoria. La autorización (quién puede pedir cada cosa) la chequea la ruta
 // con las reglas de autorizacion.ts, igual que en autenticacion.ts.
 
 import { ChoferNoEncontrado } from './autenticacion.js';
 import type { Chofer } from './chofer.js';
 import type { ChoferRepositorio } from './puertos/choferes.js';
+import type { Distancias, Punto } from './puertos/distancias.js';
 import type { Reloj } from './puertos/reloj.js';
 import { ViajeNoEncontrado, type ViajeRepositorio } from './puertos/viajes.js';
+import { estimarViaje as calcularEstimacion, type Estimacion, type ParametrosTarifa } from './tarifa.js';
 import type { Viaje } from './viaje.js';
 
 export interface DependenciasViajes {
   viajes: ViajeRepositorio;
   choferes: ChoferRepositorio;
   reloj: Reloj;
+  distancias: Distancias;
+  parametrosTarifa: ParametrosTarifa;
 }
 
 export async function cambiarDisponibilidad(
@@ -52,4 +56,24 @@ export async function cancelarComoPasajero(
     fecha: deps.reloj.ahora(),
     motivo,
   });
+}
+
+// Cuánto costaría ir de un punto a otro, sin pedir el viaje. Es la misma
+// cuenta que se guarda al pedirlo (solicitarViaje), así el pasajero ve antes
+// el mismo precio que después queda en su viaje.
+export async function estimarViaje(deps: DependenciasViajes, origen: Punto, destino: Punto): Promise<Estimacion> {
+  const trayecto = await deps.distancias.entre(origen, destino);
+  return calcularEstimacion(trayecto, deps.parametrosTarifa);
+}
+
+// El pasajero pide un viaje. La tarifa se calcula acá, en el servidor: el
+// pedido no trae ningún precio, así que el cliente no puede elegirlo.
+export async function solicitarViaje(
+  deps: DependenciasViajes,
+  pasajeroId: string,
+  origen: Punto,
+  destino: Punto,
+): Promise<Viaje> {
+  const estimacion = await estimarViaje(deps, origen, destino);
+  return deps.viajes.crear({ pasajeroId, origen, destino, estimacion });
 }

@@ -10,6 +10,7 @@ import {
   type EstadoViaje,
   type Viaje,
 } from '../../src/dominio/viaje.js';
+import { ESTIMACION_DE_PRUEBA } from '../ayudantes/viajes.js';
 
 // La regla de la aceptación (#16), sin base de datos. Que dos aceptaciones
 // simultáneas no pasen las dos se prueba en tests/integracion/concurrencia.test.ts.
@@ -21,6 +22,7 @@ const viaje = crearViaje({
   pasajeroId: 'p1',
   origen: { lat: -34.6037, lng: -58.3816 },
   destino: { lat: -34.5986, lng: -58.4202 },
+  estimacion: ESTIMACION_DE_PRUEBA,
 });
 
 const LIBRE: ChoferQueAcepta = { id: 'c1', habilitado: true, disponible: true, tieneViajeActivo: false };

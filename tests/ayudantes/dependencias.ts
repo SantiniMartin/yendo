@@ -1,4 +1,5 @@
 import type { Dependencias } from '../../src/composicion.js';
+import { PARAMETROS_TARIFA_POR_DEFECTO } from '../../src/dominio/tarifa.js';
 import { DistanciasLineaRecta } from '../../src/infra/externos/distancias-linea-recta.js';
 import { ChoferRepositorioMemoria } from '../../src/infra/memoria/chofer-repositorio-memoria.js';
 import { ContrasenasFalsas } from '../../src/infra/memoria/contrasenas-falsas.js';
@@ -32,6 +33,7 @@ export function dependenciasDePrueba(): Dependencias & { reloj: RelojFijo } {
     distancias: new DistanciasLineaRecta(),
     // Silencioso: los tests no llenan la consola. Los que leen logs arman el suyo.
     registro: crearRegistro('silent'),
+    parametrosTarifa: PARAMETROS_TARIFA_POR_DEFECTO,
     baseLista: async () => true,
     cerrar: async () => {},
   };

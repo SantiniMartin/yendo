@@ -3,6 +3,7 @@ import type { DependenciasAutenticacion } from './dominio/autenticacion.js';
 import type { Distancias } from './dominio/puertos/distancias.js';
 import type { Notificador } from './dominio/puertos/notificador.js';
 import type { Pagos } from './dominio/puertos/pagos.js';
+import { PARAMETROS_TARIFA_POR_DEFECTO, type ParametrosTarifa } from './dominio/tarifa.js';
 import type { ViajeRepositorio } from './dominio/puertos/viajes.js';
 import { ChoferRepositorioPg } from './infra/db/chofer-repositorio-pg.js';
 import { migracionesPendientes } from './infra/db/migrar.js';
@@ -25,6 +26,8 @@ import { TokensJwt } from './infra/seguridad/tokens-jwt.js';
 // Incluye usuarios, choferes, contraseñas, tokens y reloj (DependenciasAutenticacion).
 export interface Dependencias extends DependenciasAutenticacion {
   viajes: ViajeRepositorio;
+  // Los precios con los que se calculan las tarifas.
+  parametrosTarifa: ParametrosTarifa;
   notificador: Notificador;
   pagos: Pagos;
   distancias: Distancias;
@@ -51,6 +54,8 @@ export interface OpcionesComposicion {
   jwtDuracionMinutos: number;
   // Cuánto detalle se escribe en los logs. Por defecto 'info'.
   nivelLog?: NivelDeLog;
+  // Los parámetros de la tarifa. Por defecto, PARAMETROS_TARIFA_POR_DEFECTO.
+  tarifa?: ParametrosTarifa;
 }
 
 export function crearDependencias(opciones: OpcionesComposicion): Dependencias {
@@ -65,6 +70,7 @@ export function crearDependencias(opciones: OpcionesComposicion): Dependencias {
     pagos: new PagosSimulados(),
     distancias: new DistanciasLineaRecta(),
     registro,
+    parametrosTarifa: opciones.tarifa ?? PARAMETROS_TARIFA_POR_DEFECTO,
     contrasenas: new ContrasenasArgon2(),
     tokens: new TokensJwt(opciones.jwtSecreto, opciones.jwtDuracionMinutos, reloj),
   };
@@ -92,7 +98,9 @@ export function crearDependencias(opciones: OpcionesComposicion): Dependencias {
   // trata como error no capturado y mata el proceso. Acá solo se registra: la
   // próxima consulta abre una conexión nueva, y mientras tanto /ready da 503.
   pool.on('error', (error) => {
-    registro.error({ err: error }, 'se perdió una conexión inactiva con la base');
+    // Solo el mensaje: el error de pg trae adjunto el objeto `client`, con los
+    // parámetros de la conexión, que no tienen que ir a los logs.
+    registro.error({ mensaje: error.message }, 'se perdió una conexión inactiva con la base');
   });
   return {
     ...comunes,

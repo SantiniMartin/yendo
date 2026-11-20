@@ -1,4 +1,6 @@
 import pg from 'pg';
+import { estimarViaje, PARAMETROS_TARIFA_POR_DEFECTO } from '../src/dominio/tarifa.js';
+import { DistanciasLineaRecta } from '../src/infra/externos/distancias-linea-recta.js';
 import { ContrasenasArgon2 } from '../src/infra/seguridad/contrasenas-argon2.js';
 import { leerVariable } from './entorno.js';
 
@@ -21,8 +23,8 @@ const CHOFERES = [
 ];
 
 // Un viaje solicitado por la pasajera de prueba, del Obelisco a UTN FRBA,
-// para probar la aceptación hasta que exista POST /viajes (#15). El id es
-// fijo para que correr el seed dos veces no cree otro.
+// para probar la aceptación sin tener que pedirlo antes. El id es fijo para
+// que correr el seed dos veces no cree otro.
 const VIAJE_DE_PRUEBA = {
   id: '6f1c2a54-8d3e-4b7a-9c10-2e5f7a8b9c01',
   pasajero: 'pasajero@yendo.test',
@@ -65,13 +67,28 @@ try {
     );
   }
   const { id, pasajero, origen, destino } = VIAJE_DE_PRUEBA;
+  // La estimación sale de la misma cuenta que usa la app.
+  const trayecto = await new DistanciasLineaRecta().entre(origen, destino);
+  const estimacion = estimarViaje(trayecto, PARAMETROS_TARIFA_POR_DEFECTO);
   await cliente.query(
-    `INSERT INTO viajes (id, pasajero_id, origen, destino)
+    `INSERT INTO viajes (id, pasajero_id, origen, destino,
+                         distancia_estimada_metros, duracion_estimada_segundos, tarifa_estimada_centavos)
      SELECT $1, id, ST_SetSRID(ST_MakePoint($4, $3), 4326)::geography,
-                    ST_SetSRID(ST_MakePoint($6, $5), 4326)::geography
+                    ST_SetSRID(ST_MakePoint($6, $5), 4326)::geography,
+                    $7, $8, $9
      FROM usuarios WHERE lower(email) = $2
      ON CONFLICT (id) DO NOTHING`,
-    [id, pasajero, origen.lat, origen.lng, destino.lat, destino.lng],
+    [
+      id,
+      pasajero,
+      origen.lat,
+      origen.lng,
+      destino.lat,
+      destino.lng,
+      estimacion.metros,
+      estimacion.segundos,
+      estimacion.tarifaCentavos,
+    ],
   );
   await cliente.query('COMMIT');
 
