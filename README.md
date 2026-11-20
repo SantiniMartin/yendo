@@ -39,8 +39,8 @@ Además deja un viaje solicitado por `pasajero@yendo.test`, con id `6f1c2a54-8d3
 | Rol | Cómo se crea | Qué puede hacer |
 |---|---|---|
 | **pasajero** | Se registra solo (`POST /auth/registro`) | Ver sus propios datos y sus viajes. Pedir viajes y ver antes cuánto costarían. Cancelar sus viajes con motivo. |
-| **chofer** | Se registra solo, con su vehículo. Queda pendiente hasta que un admin lo habilita | Ver sus propios datos y su vehículo. Una vez habilitado, ponerse disponible y aceptar viajes. |
-| **operador** | Seed (no se puede registrar por la API) | Ver los datos de cualquier usuario, chofer y viaje. Cancelar viajes con motivo (#14). |
+| **chofer** | Se registra solo, con su vehículo. Queda pendiente hasta que un admin lo habilita | Ver sus propios datos y su vehículo. Una vez habilitado, ponerse disponible, mandar su ubicación y aceptar viajes. |
+| **operador** | Seed (no se puede registrar por la API) | Ver los datos de cualquier usuario, chofer y viaje. Buscar los choferes cercanos a un punto. Cancelar viajes con motivo (#14). |
 | **admin** | Seed (no se puede registrar por la API) | Todo lo del operador, más listar los choferes pendientes y habilitarlos. |
 
 Si alguien pide un recurso que no es suyo (por ejemplo, `/usuarios/<id de otro>`), la respuesta es **404**, igual que si no existiera. Si la operación entera no es para su rol (por ejemplo, un pasajero que intenta habilitar choferes), la respuesta es **403**. Las reglas están en `src/dominio/autorizacion.ts` y la decisión, en el [ADR-003](docs/adr/0003-autenticacion-y-autorizacion.md).
@@ -59,15 +59,17 @@ Todas las rutas, salvo registro, login, `/health` y `/ready`, piden `Authorizati
 | GET | `/choferes/pendientes` | admin | Choferes que esperan habilitación |
 | POST | `/choferes/:id/habilitar` | admin | Habilita a un chofer |
 | PUT | `/choferes/:id/disponibilidad` | El mismo chofer | `{ "disponible": true }` para empezar a recibir viajes |
+| PUT | `/choferes/:id/ubicacion` | El mismo chofer, habilitado y disponible | `{ "lat": -34.6037, "lng": -58.3816 }`. La fecha la pone el servidor |
+| GET | `/choferes/cercanos?lat=&lng=` | operador, admin | Choferes disponibles y libres cerca del punto, del más cercano al más lejano. Opcionales: `radioMetros` (3000, máximo 20000) y `limite` (10, máximo 50) |
 | POST | `/viajes/estimar` | pasajero | `{ "origen": {"lat", "lng"}, "destino": {...} }`. Cuánto costaría el viaje, sin pedirlo |
 | POST | `/viajes` | pasajero | Mismo cuerpo. Crea el viaje solicitado con su tarifa estimada (201) |
 | GET | `/viajes/:id` | Su pasajero, su chofer, operador, admin | Datos del viaje y su historial |
 | POST | `/viajes/:id/aceptar` | chofer habilitado y disponible | Se asigna el viaje. Si otro chofer ganó: 409 |
 | POST | `/viajes/:id/cancelar` | El pasajero del viaje | `{ "motivo": "..." }` |
-
-El precio nunca viene en el pedido: lo calcula el servidor (ver [Tarifa](#tarifa)). Cómo funciona la aceptación sin doble asignación y cómo seguir con los viajes: [docs/viajes.md](docs/viajes.md).
 | GET | `/health` | Cualquiera | El proceso está vivo (200) |
 | GET | `/ready` | Cualquiera | Puede atender pedidos: la base contesta y las migraciones están aplicadas (200), o está cerrando o sin base lista (503) |
+
+El precio nunca viene en el pedido: lo calcula el servidor (ver [Tarifa](#tarifa)). Cómo funciona la aceptación sin doble asignación y cómo seguir con los viajes: [docs/viajes.md](docs/viajes.md).
 
 Ejemplo:
 
@@ -81,6 +83,15 @@ curl -X POST localhost:3000/viajes/6f1c2a54-8d3e-4b7a-9c10-2e5f7a8b9c01/aceptar 
 ```
 
 `JWT_SECRETO` en `.env` tiene que ser un valor propio de al menos 32 caracteres: el de `.env.example` es solo un ejemplo.
+
+## Ubicaciones y choferes cercanos
+
+La aplicación del chofer manda su posición cada pocos segundos con `PUT /choferes/:id/ubicacion`. Se guarda la última de cada chofer (tabla `ubicaciones_actuales`, la que se usa para buscar) y todas en el historial (tabla `ubicaciones`, para el seguimiento del viaje en #21).
+
+La búsqueda de cercanos usa PostGIS con un índice espacial (GiST) y `ST_DWithin`: no calcula la distancia a todos los choferes, solo a los que el índice deja dentro del radio. Devuelve los que están **disponibles**, **sin un viaje activo** y que mandaron su ubicación en los **últimos dos minutos**; los que cerraron la aplicación o se quedaron sin señal no aparecen. Por qué PostGIS y no geohash o una estructura en memoria, con mediciones: [ADR-006](docs/adr/0006-busqueda-de-choferes-cercanos.md).
+
+- La ubicación de los choferes es un dato sensible: solo el personal la busca. Las ofertas (#20) van a usar la misma búsqueda desde el servidor.
+- Un chofer solo manda la suya, y si no está disponible (no está trabajando) se rechaza con 409.
 
 ## Formato de los errores
 
@@ -250,4 +261,4 @@ npm test                   # tests que no necesitan base de datos
 npm run test:integracion   # tests contra PostgreSQL (necesita docker compose up)
 ```
 
-Los tests concurrentes del problema central (#17) están en `tests/integracion/concurrencia.test.ts`.
+Los tests concurrentes del problema central (#17) están en `tests/integracion/concurrencia.test.ts`. Que la búsqueda de cercanos use el índice espacial con miles de choferes lo prueba `tests/integracion/ubicaciones-indice.test.ts`.
