@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { crearDependencias } from '../src/composicion.js';
 import { ChoferRepositorioPg } from '../src/infra/db/chofer-repositorio-pg.js';
+import { UbicacionRepositorioPgIngenua } from '../src/infra/db/ubicacion-repositorio-pg-ingenua.js';
+import { UbicacionRepositorioPg } from '../src/infra/db/ubicacion-repositorio-pg.js';
 import { UsuarioRepositorioPg } from '../src/infra/db/usuario-repositorio-pg.js';
 import { ChoferRepositorioMemoria } from '../src/infra/memoria/chofer-repositorio-memoria.js';
 import { UsuarioRepositorioMemoria } from '../src/infra/memoria/usuario-repositorio-memoria.js';
@@ -29,6 +31,18 @@ describe('composición', () => {
     expect(dependencias.usuarios).toBeInstanceOf(UsuarioRepositorioPg);
     expect(dependencias.choferes).toBeInstanceOf(ChoferRepositorioPg);
     await dependencias.cerrar();
+  });
+
+  it('con postgres busca cercanos con el índice, salvo que se pida la versión ingenua (#23)', async () => {
+    const base = { persistencia: 'postgres' as const, databaseUrl: 'postgres://usuario:clave@localhost:1/base', ...JWT };
+    const conIndice = crearDependencias(base);
+    const ingenua = crearDependencias({ ...base, busquedaCercanos: 'ingenua' });
+
+    expect(conIndice.ubicaciones).toBeInstanceOf(UbicacionRepositorioPg);
+    expect(conIndice.ubicaciones).not.toBeInstanceOf(UbicacionRepositorioPgIngenua);
+    expect(ingenua.ubicaciones).toBeInstanceOf(UbicacionRepositorioPgIngenua);
+    await conIndice.cerrar();
+    await ingenua.cerrar();
   });
 
   it('usa argon2 en los dos modos', () => {

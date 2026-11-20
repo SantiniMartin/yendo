@@ -5,7 +5,7 @@ import type { ChoferCercano, CriterioCercanos, UbicacionRegistrada } from '../..
 import { ESTADOS_ACTIVOS } from '../../dominio/viaje.js';
 import { esUuid } from './errores-pg.js';
 
-interface FilaUbicacion {
+export interface FilaUbicacion {
   chofer_id: string;
   lat: number;
   lng: number;
@@ -17,12 +17,13 @@ interface FilaCercano extends FilaUbicacion {
 }
 
 // PostGIS guarda el punto como (longitud, latitud): X es lng e Y es lat.
-const columnas = (tabla: string) =>
+export const columnas = (tabla: string) =>
   `${tabla}.chofer_id, ST_Y(${tabla}.punto::geometry) AS lat, ST_X(${tabla}.punto::geometry) AS lng, ${tabla}.registrada_en`;
 const PUNTO = (lat: string, lng: string) => `ST_SetSRID(ST_MakePoint(${lng}, ${lat}), 4326)::geography`;
 
 export class UbicacionRepositorioPg implements UbicacionRepositorio {
-  constructor(private readonly pool: Pool) {}
+  // protected: lo usa la versión ingenua (ubicacion-repositorio-pg-ingenua.ts).
+  constructor(protected readonly pool: Pool) {}
 
   async registrar(choferId: string, punto: Punto, fecha: Date): Promise<void> {
     // Una sola sentencia, así el historial y la última posición no pueden
@@ -74,6 +75,6 @@ export class UbicacionRepositorioPg implements UbicacionRepositorio {
   }
 }
 
-function aUbicacion(fila: FilaUbicacion): UbicacionRegistrada {
+export function aUbicacion(fila: FilaUbicacion): UbicacionRegistrada {
   return { choferId: fila.chofer_id, punto: { lat: fila.lat, lng: fila.lng }, registradaEn: fila.registrada_en };
 }

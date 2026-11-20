@@ -33,6 +33,7 @@ describe('leerConfig', () => {
       limites: LIMITES_POR_DEFECTO,
       proxiesDeConfianza: 0,
       tarifa: PARAMETROS_TARIFA_POR_DEFECTO,
+      busquedaCercanos: 'indice',
     });
   });
 
@@ -135,6 +136,11 @@ describe('leerConfig', () => {
       }
     }
     expect(mensajeDeError({ ...BASE, DISTANCIA_MAXIMA_KM: '0' })).toContain('DISTANCIA_MAXIMA_KM');
+  });
+
+  it('BUSQUEDA_CERCANOS elige la versión ingenua y rechaza otros valores', () => {
+    expect(leerConfig({ ...BASE, BUSQUEDA_CERCANOS: 'ingenua' }).busquedaCercanos).toBe('ingenua');
+    expect(mensajeDeError({ ...BASE, BUSQUEDA_CERCANOS: 'rapida' })).toContain('BUSQUEDA_CERCANOS');
   });
 
   it('con postgres lee DATABASE_URL', () => {

@@ -2,6 +2,7 @@ import pg from 'pg';
 import { afterAll, beforeAll } from 'vitest';
 import { ChoferRepositorioPg } from '../../src/infra/db/chofer-repositorio-pg.js';
 import { migrar } from '../../src/infra/db/migrar.js';
+import { UbicacionRepositorioPgIngenua } from '../../src/infra/db/ubicacion-repositorio-pg-ingenua.js';
 import { UbicacionRepositorioPg } from '../../src/infra/db/ubicacion-repositorio-pg.js';
 import { UsuarioRepositorioPg } from '../../src/infra/db/usuario-repositorio-pg.js';
 import { ViajeRepositorioPg } from '../../src/infra/db/viaje-repositorio-pg.js';
@@ -57,6 +58,17 @@ probarContratoUbicacionRepositorio('PostgreSQL', async () => {
   await vaciar();
   return {
     ubicaciones: new UbicacionRepositorioPg(pool),
+    choferes: new ChoferRepositorioPg(pool),
+    usuarios: new UsuarioRepositorioPg(pool),
+    viajes: new ViajeRepositorioPg(pool),
+  };
+});
+
+// La versión ingenua (#23) tiene que dar los mismos resultados que la del índice.
+probarContratoUbicacionRepositorio('PostgreSQL, búsqueda ingenua', async () => {
+  await vaciar();
+  return {
+    ubicaciones: new UbicacionRepositorioPgIngenua(pool),
     choferes: new ChoferRepositorioPg(pool),
     usuarios: new UsuarioRepositorioPg(pool),
     viajes: new ViajeRepositorioPg(pool),

@@ -8,6 +8,7 @@ import type { UbicacionRepositorio } from './dominio/puertos/ubicaciones.js';
 import type { ViajeRepositorio } from './dominio/puertos/viajes.js';
 import { ChoferRepositorioPg } from './infra/db/chofer-repositorio-pg.js';
 import { migracionesPendientes } from './infra/db/migrar.js';
+import { UbicacionRepositorioPgIngenua } from './infra/db/ubicacion-repositorio-pg-ingenua.js';
 import { UbicacionRepositorioPg } from './infra/db/ubicacion-repositorio-pg.js';
 import { UsuarioRepositorioPg } from './infra/db/usuario-repositorio-pg.js';
 import { ViajeRepositorioPg } from './infra/db/viaje-repositorio-pg.js';
@@ -50,6 +51,12 @@ export interface Dependencias extends DependenciasAutenticacion {
 export const PERSISTENCIAS = ['memoria', 'postgres'] as const;
 export type Persistencia = (typeof PERSISTENCIAS)[number];
 
+// Cómo se buscan los choferes cercanos con PostgreSQL: con el índice espacial
+// (ADR-006) o con la versión ingenua, que existe solo para comparar (#23). En
+// memoria siempre es la ingenua.
+export const BUSQUEDAS_CERCANOS = ['indice', 'ingenua'] as const;
+export type BusquedaCercanos = (typeof BUSQUEDAS_CERCANOS)[number];
+
 export interface OpcionesComposicion {
   persistencia: Persistencia;
   // Obligatoria con persistencia 'postgres'.
@@ -61,6 +68,8 @@ export interface OpcionesComposicion {
   nivelLog?: NivelDeLog;
   // Los parámetros de la tarifa. Por defecto, PARAMETROS_TARIFA_POR_DEFECTO.
   tarifa?: ParametrosTarifa;
+  // Por defecto, 'indice'.
+  busquedaCercanos?: BusquedaCercanos;
 }
 
 export function crearDependencias(opciones: OpcionesComposicion): Dependencias {
@@ -114,7 +123,8 @@ export function crearDependencias(opciones: OpcionesComposicion): Dependencias {
     usuarios: new UsuarioRepositorioPg(pool),
     choferes: new ChoferRepositorioPg(pool),
     viajes: new ViajeRepositorioPg(pool),
-    ubicaciones: new UbicacionRepositorioPg(pool),
+    ubicaciones:
+      opciones.busquedaCercanos === 'ingenua' ? new UbicacionRepositorioPgIngenua(pool) : new UbicacionRepositorioPg(pool),
     baseLista: async () => {
       try {
         return (await migracionesPendientes(pool)).length === 0;
