@@ -34,6 +34,7 @@ Son reglas que el sistema nunca puede romper, pase lo que pase. Cada una dice d�
 | 7 | La tarifa se calcula en un solo lugar del código, con la misma función para la estimación y el cálculo final. | Dominio: `calcularTarifa` en `tarifa.ts` | #15, #27 |
 | 8 | Una oferta vencida ya no se puede aceptar, y el vencimiento lo decide el servidor. | Dominio + reloj del servidor (puerto `Reloj`) | #20 |
 | 9 | Cada parte califica una sola vez por viaje, solo si el viaje está finalizado y dentro de la ventana de tiempo. | Dominio + índice único en la base | #25 |
+| 10 | Una operación que crea algo se ejecuta una sola vez por `Idempotency-Key`, aunque el pedido se repita o llegue varias veces a la vez. | Base: clave primaria `(usuario_id, clave)` en `idempotencia` | #18 |
 
 Las invariantes 4 y 5 son el problema central del trabajo: dos choferes que aceptan el mismo viaje al mismo tiempo no pueden quedarse los dos con él.
 

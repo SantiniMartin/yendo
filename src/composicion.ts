@@ -1,16 +1,19 @@
 import pg from 'pg';
 import type { DependenciasAutenticacion } from './dominio/autenticacion.js';
 import type { Distancias } from './dominio/puertos/distancias.js';
+import type { IdempotenciaRepositorio } from './dominio/puertos/idempotencia.js';
 import type { Notificador } from './dominio/puertos/notificador.js';
 import type { Pagos } from './dominio/puertos/pagos.js';
 import { PARAMETROS_TARIFA_POR_DEFECTO, type ParametrosTarifa } from './dominio/tarifa.js';
 import type { ViajeRepositorio } from './dominio/puertos/viajes.js';
 import { ChoferRepositorioPg } from './infra/db/chofer-repositorio-pg.js';
 import { migracionesPendientes } from './infra/db/migrar.js';
+import { IdempotenciaRepositorioPg } from './infra/db/idempotencia-repositorio-pg.js';
 import { UsuarioRepositorioPg } from './infra/db/usuario-repositorio-pg.js';
 import { ViajeRepositorioPg } from './infra/db/viaje-repositorio-pg.js';
 import { DistanciasLineaRecta } from './infra/externos/distancias-linea-recta.js';
 import { ChoferRepositorioMemoria } from './infra/memoria/chofer-repositorio-memoria.js';
+import { IdempotenciaRepositorioMemoria } from './infra/memoria/idempotencia-repositorio-memoria.js';
 import { NotificadorMemoria } from './infra/memoria/notificador-memoria.js';
 import { PagosSimulados } from './infra/memoria/pagos-simulados.js';
 import { UsuarioRepositorioMemoria } from './infra/memoria/usuario-repositorio-memoria.js';
@@ -26,6 +29,8 @@ import { TokensJwt } from './infra/seguridad/tokens-jwt.js';
 // Incluye usuarios, choferes, contraseñas, tokens y reloj (DependenciasAutenticacion).
 export interface Dependencias extends DependenciasAutenticacion {
   viajes: ViajeRepositorio;
+  // Guarda las claves de Idempotency-Key y las respuestas dadas.
+  idempotencia: IdempotenciaRepositorio;
   // Los precios con los que se calculan las tarifas.
   parametrosTarifa: ParametrosTarifa;
   notificador: Notificador;
@@ -83,6 +88,7 @@ export function crearDependencias(opciones: OpcionesComposicion): Dependencias {
       usuarios,
       choferes,
       viajes: new ViajeRepositorioMemoria(choferes),
+      idempotencia: new IdempotenciaRepositorioMemoria(),
       baseLista: async () => true,
       cerrar: async () => {},
     };
@@ -107,6 +113,7 @@ export function crearDependencias(opciones: OpcionesComposicion): Dependencias {
     usuarios: new UsuarioRepositorioPg(pool),
     choferes: new ChoferRepositorioPg(pool),
     viajes: new ViajeRepositorioPg(pool),
+    idempotencia: new IdempotenciaRepositorioPg(pool),
     baseLista: async () => {
       try {
         return (await migracionesPendientes(pool)).length === 0;

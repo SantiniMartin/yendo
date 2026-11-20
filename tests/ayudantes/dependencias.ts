@@ -3,6 +3,7 @@ import { PARAMETROS_TARIFA_POR_DEFECTO } from '../../src/dominio/tarifa.js';
 import { DistanciasLineaRecta } from '../../src/infra/externos/distancias-linea-recta.js';
 import { ChoferRepositorioMemoria } from '../../src/infra/memoria/chofer-repositorio-memoria.js';
 import { ContrasenasFalsas } from '../../src/infra/memoria/contrasenas-falsas.js';
+import { IdempotenciaRepositorioMemoria } from '../../src/infra/memoria/idempotencia-repositorio-memoria.js';
 import { NotificadorMemoria } from '../../src/infra/memoria/notificador-memoria.js';
 import { PagosSimulados } from '../../src/infra/memoria/pagos-simulados.js';
 import { RelojFijo } from '../../src/infra/memoria/reloj-fijo.js';
@@ -26,6 +27,7 @@ export function dependenciasDePrueba(): Dependencias & { reloj: RelojFijo } {
     usuarios,
     choferes,
     viajes: new ViajeRepositorioMemoria(choferes),
+    idempotencia: new IdempotenciaRepositorioMemoria(),
     contrasenas: new ContrasenasFalsas(),
     tokens: new TokensJwt(SECRETO_TESTS, DURACION_TOKEN_MINUTOS, reloj),
     notificador: new NotificadorMemoria(),

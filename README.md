@@ -60,7 +60,7 @@ Todas las rutas, salvo registro, login, `/health` y `/ready`, piden `Authorizati
 | POST | `/choferes/:id/habilitar` | admin | Habilita a un chofer |
 | PUT | `/choferes/:id/disponibilidad` | El mismo chofer | `{ "disponible": true }` para empezar a recibir viajes |
 | POST | `/viajes/estimar` | pasajero | `{ "origen": {"lat", "lng"}, "destino": {...} }`. Cuánto costaría el viaje, sin pedirlo |
-| POST | `/viajes` | pasajero | Mismo cuerpo. Crea el viaje solicitado con su tarifa estimada (201) |
+| POST | `/viajes` | pasajero | Mismo cuerpo. Crea el viaje solicitado con su tarifa estimada (201). **Pide el encabezado `Idempotency-Key`** (ver [Idempotencia](#idempotencia)) |
 | GET | `/viajes/:id` | Su pasajero, su chofer, operador, admin | Datos del viaje y su historial |
 | POST | `/viajes/:id/aceptar` | chofer habilitado y disponible | Se asigna el viaje. Si otro chofer ganó: 409 |
 | POST | `/viajes/:id/cancelar` | El pasajero del viaje | `{ "motivo": "..." }` |
@@ -106,6 +106,7 @@ Todas las respuestas de error tienen la misma forma, y las genera un único mane
 |---|---|---|
 | 400 | `datos_invalidos` | Los datos enviados no pasan la validación (trae `detalles`) |
 | 400 | `motivo_obligatorio` | Se cancela un viaje sin motivo |
+| 400 | `idempotency_key_requerida`, `idempotency_key_invalida` | Falta el encabezado `Idempotency-Key` o tiene un formato inválido |
 | 400 | `viaje_sin_distancia` | El origen y el destino son el mismo punto |
 | 400 | `viaje_demasiado_largo` | El viaje supera la distancia máxima |
 | 4xx | `pedido_invalido` | JSON mal formado (400), cuerpo de más de 10 kB (413) |
@@ -116,6 +117,8 @@ Todas las respuestas de error tienen la misma forma, y las genera un único mane
 | 404 | `no_encontrado` | No existe, o no es del usuario (se responde igual en los dos casos) |
 | 404 | `ruta_no_encontrada` | La ruta no existe |
 | 409 | `email_registrado`, `patente_registrada` | Ya existe |
+| 409 | `pedido_en_proceso` | Otro pedido con la misma `Idempotency-Key` se está ejecutando todavía |
+| 422 | `idempotency_key_reutilizada` | La misma clave ya se usó con un pedido distinto |
 | 409 | `viaje_no_disponible`, `chofer_no_disponible`, `transicion_invalida` | El pedido choca con el estado actual |
 | 500 | `error_interno` | Error inesperado: el cliente solo ve un mensaje genérico |
 
@@ -152,6 +155,31 @@ Todo va en **centavos enteros** (con decimales se acumulan errores de redondeo) 
 - **Casos borde:** distancia cero en la función da la tarifa mínima, pero pedir un viaje del mismo punto al mismo punto se rechaza (400 `viaje_sin_distancia`). Un viaje de más de la distancia máxima se rechaza (400 `viaje_demasiado_largo`).
 
 Ejemplo (3,6 km y 8 min 35 s): 80.000 + 3.578 x 35 + 515 x 8.000 / 60 = 273.897 centavos, es decir $2.738,97.
+
+## Idempotencia
+
+Las redes fallan: si el pasajero toca "pedir viaje" y no le llega la respuesta, reintenta, y el servidor no puede crear dos viajes por eso. Las operaciones que crean algo exigen el encabezado `Idempotency-Key`, con un valor único por intención (un UUID sirve). Hoy lo exige `POST /viajes`; el cobro (#27) y la calificación (#25) lo van a usar con el mismo mecanismo (`idempotente()` en `src/infra/http/idempotencia.ts`).
+
+```bash
+curl -X POST localhost:3000/viajes -H 'Content-Type: application/json' -H 'Authorization: Bearer <token>' \
+  -H 'Idempotency-Key: 6b0d3f1e-8a52-4c1b-9d7e-2f4a1c9e0b33' \
+  -d '{"origen":{"lat":-34.6037,"lng":-58.3816},"destino":{"lat":-34.5986,"lng":-58.4202}}'
+# repetirlo devuelve el mismo viaje, con el encabezado Idempotent-Replayed: true, sin crear otro
+```
+
+| Qué pasa | Respuesta |
+|---|---|
+| Primera vez con esa clave | Se ejecuta y se guarda la respuesta (201) |
+| La misma clave y el mismo pedido, ya terminado | La respuesta guardada, con `Idempotent-Replayed: true`. No se ejecuta nada |
+| La misma clave mientras el primero todavía se ejecuta | 409 `pedido_en_proceso`: reintentar en unos segundos |
+| La misma clave con un pedido distinto | 422 `idempotency_key_reutilizada` |
+| El primer pedido falló (400, 409, 500...) | La clave se libera: se corrige y se reintenta con la misma. Solo se guardan las respuestas exitosas |
+
+**Cómo se evita ejecutar dos veces.** La tabla `idempotencia` tiene como clave primaria `(usuario_id, clave)`. Si 50 pedidos con la misma clave llegan a la vez, el `INSERT ... ON CONFLICT DO NOTHING` de uno inserta y el de los otros no: solo el que insertó ejecuta. Es la restricción de la base, no el código de Node, la que lo garantiza (la misma idea que el índice único de la aceptación en el ADR-004). La clave es **por usuario**: dos usuarios pueden mandar la misma sin ver la respuesta del otro.
+
+**Qué se compara.** La huella es un SHA-256 del método, la ruta y el cuerpo del pedido. Sirve para detectar que el cliente reutilizó la clave para otra cosa.
+
+**Limitación conocida.** Si el servidor se cae después de crear el viaje pero antes de guardar la respuesta, la clave queda "en proceso". Pasado `PLAZO_EN_PROCESO_MS` (60 segundos) se supone que quien la tenía murió y otro pedido la retoma, y ahí el viaje se crearía de nuevo. Para evitarlo del todo, el viaje y la clave tendrían que guardarse en la misma transacción. Tampoco hay todavía una política de limpieza de claves viejas.
 
 ## Configuración
 

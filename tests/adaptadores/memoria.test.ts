@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { ChoferRepositorioMemoria } from '../../src/infra/memoria/chofer-repositorio-memoria.js';
+import { IdempotenciaRepositorioMemoria } from '../../src/infra/memoria/idempotencia-repositorio-memoria.js';
 import { NotificadorMemoria } from '../../src/infra/memoria/notificador-memoria.js';
 import { PagosSimulados } from '../../src/infra/memoria/pagos-simulados.js';
 import { RelojFijo } from '../../src/infra/memoria/reloj-fijo.js';
 import { UsuarioRepositorioMemoria } from '../../src/infra/memoria/usuario-repositorio-memoria.js';
 import { ViajeRepositorioMemoria } from '../../src/infra/memoria/viaje-repositorio-memoria.js';
 import { probarContratoChoferRepositorio } from '../contratos/chofer-repositorio.js';
+import { probarContratoIdempotenciaRepositorio } from '../contratos/idempotencia-repositorio.js';
 import { probarContratoUsuarioRepositorio } from '../contratos/usuario-repositorio.js';
 import { probarContratoViajeRepositorio } from '../contratos/viaje-repositorio.js';
 
@@ -21,6 +23,11 @@ probarContratoViajeRepositorio('memoria', async () => {
   const choferes = new ChoferRepositorioMemoria(usuarios);
   return { usuarios, choferes, viajes: new ViajeRepositorioMemoria(choferes) };
 });
+
+probarContratoIdempotenciaRepositorio('memoria', async () => ({
+  idempotencia: new IdempotenciaRepositorioMemoria(),
+  usuarios: new UsuarioRepositorioMemoria(),
+}));
 
 describe('RelojFijo', () => {
   it('marca la misma hora hasta que se lo adelanta', () => {

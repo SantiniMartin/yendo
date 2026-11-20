@@ -1,10 +1,12 @@
 import pg from 'pg';
 import { afterAll, beforeAll } from 'vitest';
 import { ChoferRepositorioPg } from '../../src/infra/db/chofer-repositorio-pg.js';
+import { IdempotenciaRepositorioPg } from '../../src/infra/db/idempotencia-repositorio-pg.js';
 import { migrar } from '../../src/infra/db/migrar.js';
 import { UsuarioRepositorioPg } from '../../src/infra/db/usuario-repositorio-pg.js';
 import { ViajeRepositorioPg } from '../../src/infra/db/viaje-repositorio-pg.js';
 import { probarContratoChoferRepositorio } from '../contratos/chofer-repositorio.js';
+import { probarContratoIdempotenciaRepositorio } from '../contratos/idempotencia-repositorio.js';
 import { probarContratoUsuarioRepositorio } from '../contratos/usuario-repositorio.js';
 import { probarContratoViajeRepositorio } from '../contratos/viaje-repositorio.js';
 
@@ -49,4 +51,9 @@ probarContratoViajeRepositorio('PostgreSQL', async () => {
     choferes: new ChoferRepositorioPg(pool),
     usuarios: new UsuarioRepositorioPg(pool),
   };
+});
+
+probarContratoIdempotenciaRepositorio('PostgreSQL', async () => {
+  await vaciar();
+  return { idempotencia: new IdempotenciaRepositorioPg(pool), usuarios: new UsuarioRepositorioPg(pool) };
 });

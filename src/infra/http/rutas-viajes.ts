@@ -16,11 +16,12 @@ import {
 import { autenticar, usuarioAutenticado } from './autenticacion.js';
 import { responderError } from './errores.js';
 import { esquemaCancelacion, esquemaPedidoDeViaje } from './esquemas.js';
+import { idempotente, type DependenciasIdempotencia } from './idempotencia.js';
 import { estimacionPublica, viajePublico } from './respuestas.js';
 
 const SIN_PERMISO = 'No tenés permiso para esta operación';
 
-export function rutasViajes(deps: DependenciasAutenticacion & DependenciasViajes): Router {
+export function rutasViajes(deps: DependenciasAutenticacion & DependenciasViajes & DependenciasIdempotencia): Router {
   const rutas = Router();
   rutas.use(autenticar(deps));
 
@@ -33,14 +34,19 @@ export function rutasViajes(deps: DependenciasAutenticacion & DependenciasViajes
   });
 
   // Pide un viaje. La tarifa estimada la calcula el servidor y queda guardada
-  // con el viaje; el pasajero es el del token.
-  rutas.post('/', async (req, res) => {
-    const solicitante = usuarioAutenticado(res);
-    if (!puedePedirViajes(solicitante)) return responderError(res, 403, 'sin_permiso', SIN_PERMISO);
-
-    const { origen, destino } = esquemaPedidoDeViaje.parse(req.body);
-    res.status(201).json(viajePublico(await solicitarViaje(deps, solicitante.id, origen, destino)));
-  });
+  // con el viaje; el pasajero es el del token. Pide Idempotency-Key (#18): si
+  // la red falla y el pasajero reintenta con la misma clave, se le devuelve el
+  // mismo viaje en vez de crear otro.
+  rutas.post(
+    '/',
+    (_req, res, next) =>
+      puedePedirViajes(usuarioAutenticado(res)) ? next() : responderError(res, 403, 'sin_permiso', SIN_PERMISO),
+    idempotente(deps, async (req, res) => {
+      const { origen, destino } = esquemaPedidoDeViaje.parse(req.body);
+      const viaje = await solicitarViaje(deps, usuarioAutenticado(res).id, origen, destino);
+      return { estado: 201, cuerpo: viajePublico(viaje) };
+    }),
+  );
 
   rutas.get('/:id', async (req, res) => {
     // A diferencia de /usuarios/:id, hay que buscar el viaje para saber de
