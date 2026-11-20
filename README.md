@@ -229,6 +229,23 @@ Todo va en **centavos enteros** (con decimales se acumulan errores de redondeo) 
 
 Ejemplo (3,6 km y 8 min 35 s): 80.000 + 3.578 x 35 + 515 x 8.000 / 60 = 273.897 centavos, es decir $2.738,97.
 
+## Eventos
+
+Cuando a un viaje le pasa algo, se publica un evento para que otras partes reaccionen sin que el caso de uso las conozca (#41). Se usa el patrón **outbox**: el evento se guarda en la tabla `eventos_outbox` en la misma transacción que el cambio, así nunca hay un evento de un cambio que se deshizo ni un cambio sin su evento. Por qué así y no con `LISTEN/NOTIFY` o un broker: [ADR-007](docs/adr/0007-eventos-con-outbox.md).
+
+| Evento | Cuándo | Quién reacciona hoy |
+|---|---|---|
+| `ViajeSolicitado` | Un pasajero pide un viaje | Nadie todavía (ofertas, #20) |
+| `ViajeAsignado` | Un chofer acepta | Aviso al pasajero (`viaje-aceptado`) |
+| `ViajeCancelado` | Alguien cancela | Aviso a la otra parte (`viaje-cancelado`, con el motivo) |
+| `ViajeFinalizado` | El chofer termina el viaje | Aviso al pasajero (`viaje-finalizado`) |
+| `CalificacionRegistrada` | Lo emite la calificación (#25) | Promedio del chofer (#26) |
+
+- Un proceso del servidor (`DespachadorOutbox`) mira la tabla cada medio segundo y entrega los pendientes. Con varias instancias del servidor no se pisan (`FOR UPDATE SKIP LOCKED`).
+- Si un consumidor falla, el evento se reintenta en la próxima pasada. Después de 5 fallas se descarta y queda guardado con el error (`descartado_en`, `ultimo_error`).
+- La entrega es **al menos una vez**: un evento puede llegar dos veces. Cada consumidor se envuelve con `idempotente(nombre, ...)`, que anota en `eventos_procesados` qué evento ya procesó y no repite el efecto.
+- Para agregar un consumidor: escribir un `Manejador` en `src/dominio/suscriptores.ts` y suscribirlo en `armarEventos` (`src/composicion.ts`) con un nombre propio.
+
 ## Configuración
 
 Todo sale de variables de entorno (en desarrollo, del archivo `.env`) y se valida al arrancar con zod en `src/config.ts`. Si falta una o está mal, el servidor no arranca: dice qué variables arreglar y sale con código 1.
@@ -254,7 +271,7 @@ Todo sale de variables de entorno (en desarrollo, del archivo `.env`) y se valid
 
 ## Apagado ordenado
 
-Ante `SIGTERM` (lo manda Docker) o Ctrl+C, el servidor deja de aceptar conexiones, `/ready` pasa a 503, termina los pedidos en curso, cierra la base y sale con código 0. Si pasado `PLAZO_APAGADO_MS` todavía quedan pedidos, sale igual con código 1.
+Ante `SIGTERM` (lo manda Docker) o Ctrl+C, el servidor deja de aceptar conexiones, `/ready` pasa a 503, termina los pedidos en curso, frena el despachador de eventos (esperando la pasada en curso), cierra la base y sale con código 0. Si pasado `PLAZO_APAGADO_MS` todavía quedan pedidos, sale igual con código 1.
 
 Para verlo: arrancar con `RUTAS_DE_PRUEBA=true`, pedir `curl localhost:3000/pruebas/lento?ms=8000` y, mientras espera, apretar Ctrl+C en el servidor. La respuesta llega igual antes de que el proceso termine.
 
@@ -279,4 +296,4 @@ npm test                   # tests que no necesitan base de datos
 npm run test:integracion   # tests contra PostgreSQL (necesita docker compose up)
 ```
 
-Los tests concurrentes del problema central (#17) están en `tests/integracion/concurrencia.test.ts`. Que la búsqueda de cercanos use el índice espacial con miles de choferes lo prueba `tests/integracion/ubicaciones-indice.test.ts`.
+Los tests concurrentes del problema central (#17) están en `tests/integracion/concurrencia.test.ts`. Que la búsqueda de cercanos use el índice espacial con miles de choferes lo prueba `tests/integracion/ubicaciones-indice.test.ts`. Los de eventos, con varios despachadores a la vez y entregas duplicadas, están en `tests/integracion/eventos.test.ts`.
