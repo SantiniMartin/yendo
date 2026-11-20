@@ -1,6 +1,7 @@
 import type { Chofer } from '../../dominio/chofer.js';
 import type { Usuario } from '../../dominio/usuario.js';
 import type { Estimacion } from '../../dominio/tarifa.js';
+import type { ChoferCercano, UbicacionRegistrada } from '../../dominio/ubicacion.js';
 import type { Viaje } from '../../dominio/viaje.js';
 
 // Lo que se devuelve al cliente. Se arma campo por campo (en vez de sacar
@@ -52,4 +53,18 @@ export function viajePublico(viaje: Viaje) {
       motivo: cambio.motivo,
     })),
   };
+}
+
+export function ubicacionPublica(ubicacion: UbicacionRegistrada) {
+  return {
+    choferId: ubicacion.choferId,
+    lat: ubicacion.punto.lat,
+    lng: ubicacion.punto.lng,
+    registradaEn: ubicacion.registradaEn.toISOString(),
+  };
+}
+
+// En metros enteros: los decimales no le dicen nada a nadie.
+export function choferCercanoPublico(cercano: ChoferCercano) {
+  return { ...ubicacionPublica(cercano), distanciaMetros: Math.round(cercano.distanciaMetros) };
 }

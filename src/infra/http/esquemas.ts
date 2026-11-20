@@ -1,4 +1,10 @@
 import { z } from 'zod';
+import {
+  LIMITE_CERCANOS_MAXIMO,
+  LIMITE_CERCANOS_POR_DEFECTO,
+  RADIO_MAXIMO_METROS,
+  RADIO_POR_DEFECTO_METROS,
+} from '../../dominio/ubicacion.js';
 
 // Validación de los cuerpos de los pedidos. Son objetos estrictos: un campo
 // que no está en el esquema (por ejemplo "rol": "admin" o "__proto__") se
@@ -63,4 +69,17 @@ const punto = z.strictObject({
 export const esquemaPedidoDeViaje = z.strictObject({
   origen: punto,
   destino: punto,
+});
+
+// La ubicación que manda el chofer. La fecha no viene en el pedido: la pone el servidor.
+export const esquemaUbicacion = punto;
+
+// GET /choferes/cercanos?lat=-34.6&lng=-58.38&radioMetros=3000&limite=10.
+// La consulta llega como texto: z.coerce lo convierte en número. Un parámetro
+// repetido (?lat=1&lat=2) llega como lista, no es un número y se rechaza.
+export const esquemaBusquedaCercanos = z.strictObject({
+  lat: z.coerce.number().min(-90).max(90),
+  lng: z.coerce.number().min(-180).max(180),
+  radioMetros: z.coerce.number().int().min(1).max(RADIO_MAXIMO_METROS).default(RADIO_POR_DEFECTO_METROS),
+  limite: z.coerce.number().int().min(1).max(LIMITE_CERCANOS_MAXIMO).default(LIMITE_CERCANOS_POR_DEFECTO),
 });

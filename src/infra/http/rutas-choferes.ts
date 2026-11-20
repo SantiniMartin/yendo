@@ -1,23 +1,46 @@
 import { Router } from 'express';
 import { habilitarChofer, type DependenciasAutenticacion } from '../../dominio/autenticacion.js';
 import {
+  puedeBuscarChoferesCercanos,
   puedeCambiarDisponibilidad,
+  puedeEnviarUbicacion,
   puedeHabilitarChoferes,
   puedeListarChoferesPendientes,
   puedeVerChofer,
 } from '../../dominio/autorizacion.js';
+import {
+  buscarChoferesCercanos,
+  registrarUbicacion,
+  type DependenciasUbicaciones,
+} from '../../dominio/operaciones-ubicacion.js';
 import { cambiarDisponibilidad, type DependenciasViajes } from '../../dominio/operaciones-viaje.js';
 import { autenticar, usuarioAutenticado } from './autenticacion.js';
 import { responderError } from './errores.js';
-import { esquemaDisponibilidad } from './esquemas.js';
-import { choferPublico } from './respuestas.js';
+import { esquemaBusquedaCercanos, esquemaDisponibilidad, esquemaUbicacion } from './esquemas.js';
+import { choferCercanoPublico, choferPublico, ubicacionPublica } from './respuestas.js';
 import { idDeRuta, sinConsulta } from './validacion.js';
 
 const SIN_PERMISO = 'No tenés permiso para esta operación';
 
-export function rutasChoferes(deps: DependenciasAutenticacion & DependenciasViajes): Router {
+export function rutasChoferes(
+  deps: DependenciasAutenticacion & DependenciasViajes & DependenciasUbicaciones,
+): Router {
   const rutas = Router();
   rutas.use(autenticar(deps));
+
+  // La única ruta de /choferes con parámetros de consulta: va antes de
+  // sinConsulta, que los rechaza en todas las demás. Y antes de /:id, para que
+  // Express no tome "cercanos" como un id.
+  rutas.get('/cercanos', async (req, res) => {
+    if (!puedeBuscarChoferesCercanos(usuarioAutenticado(res))) {
+      return responderError(res, 403, 'sin_permiso', SIN_PERMISO);
+    }
+
+    const { lat, lng, radioMetros, limite } = esquemaBusquedaCercanos.parse(req.query);
+    const cercanos = await buscarChoferesCercanos(deps, { lat, lng }, { radioMetros, limite });
+    res.json(cercanos.map(choferCercanoPublico));
+  });
+
   rutas.use(sinConsulta);
 
   // Va antes de /:id: si no, Express tomaría "pendientes" como un id.
@@ -59,6 +82,20 @@ export function rutasChoferes(deps: DependenciasAutenticacion & DependenciasViaj
 
     const { disponible } = esquemaDisponibilidad.parse(req.body);
     res.json(choferPublico(await cambiarDisponibilidad(deps, idDeRuta(req), disponible)));
+  });
+
+  // La aplicación del chofer la manda cada pocos segundos. Reemplaza la
+  // anterior: por eso PUT, igual que la disponibilidad.
+  rutas.put('/:id/ubicacion', async (req, res) => {
+    const solicitante = usuarioAutenticado(res);
+    if (!puedeEnviarUbicacion(solicitante, idDeRuta(req))) {
+      return puedeVerChofer(solicitante, idDeRuta(req))
+        ? responderError(res, 403, 'sin_permiso', SIN_PERMISO)
+        : responderError(res, 404, 'no_encontrado', 'No encontrado');
+    }
+
+    const punto = esquemaUbicacion.parse(req.body);
+    res.json(ubicacionPublica(await registrarUbicacion(deps, idDeRuta(req), punto)));
   });
 
   return rutas;
