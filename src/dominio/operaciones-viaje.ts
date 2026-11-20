@@ -75,5 +75,5 @@ export async function solicitarViaje(
   destino: Punto,
 ): Promise<Viaje> {
   const estimacion = await estimarViaje(deps, origen, destino);
-  return deps.viajes.crear({ pasajeroId, origen, destino, estimacion });
+  return deps.viajes.crear({ pasajeroId, origen, destino, estimacion, solicitadoEn: deps.reloj.ahora() });
 }
