@@ -6,6 +6,7 @@ import { ContrasenasFalsas } from '../../src/infra/memoria/contrasenas-falsas.js
 import { NotificadorMemoria } from '../../src/infra/memoria/notificador-memoria.js';
 import { PagosSimulados } from '../../src/infra/memoria/pagos-simulados.js';
 import { RelojFijo } from '../../src/infra/memoria/reloj-fijo.js';
+import { UbicacionRepositorioMemoria } from '../../src/infra/memoria/ubicacion-repositorio-memoria.js';
 import { UsuarioRepositorioMemoria } from '../../src/infra/memoria/usuario-repositorio-memoria.js';
 import { ViajeRepositorioMemoria } from '../../src/infra/memoria/viaje-repositorio-memoria.js';
 import { crearRegistro } from '../../src/infra/registro.js';
@@ -21,11 +22,13 @@ export function dependenciasDePrueba(): Dependencias & { reloj: RelojFijo } {
   const reloj = new RelojFijo(new Date('2026-11-06T12:00:00Z'));
   const usuarios = new UsuarioRepositorioMemoria(reloj);
   const choferes = new ChoferRepositorioMemoria(usuarios);
+  const viajes = new ViajeRepositorioMemoria(choferes);
   return {
     reloj,
     usuarios,
     choferes,
-    viajes: new ViajeRepositorioMemoria(choferes),
+    viajes,
+    ubicaciones: new UbicacionRepositorioMemoria(choferes, viajes),
     contrasenas: new ContrasenasFalsas(),
     tokens: new TokensJwt(SECRETO_TESTS, DURACION_TOKEN_MINUTOS, reloj),
     notificador: new NotificadorMemoria(),

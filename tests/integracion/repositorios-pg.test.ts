@@ -2,9 +2,11 @@ import pg from 'pg';
 import { afterAll, beforeAll } from 'vitest';
 import { ChoferRepositorioPg } from '../../src/infra/db/chofer-repositorio-pg.js';
 import { migrar } from '../../src/infra/db/migrar.js';
+import { UbicacionRepositorioPg } from '../../src/infra/db/ubicacion-repositorio-pg.js';
 import { UsuarioRepositorioPg } from '../../src/infra/db/usuario-repositorio-pg.js';
 import { ViajeRepositorioPg } from '../../src/infra/db/viaje-repositorio-pg.js';
 import { probarContratoChoferRepositorio } from '../contratos/chofer-repositorio.js';
+import { probarContratoUbicacionRepositorio } from '../contratos/ubicacion-repositorio.js';
 import { probarContratoUsuarioRepositorio } from '../contratos/usuario-repositorio.js';
 import { probarContratoViajeRepositorio } from '../contratos/viaje-repositorio.js';
 
@@ -27,7 +29,7 @@ afterAll(async () => {
   await pool.end();
 });
 
-// CASCADE: vacía también choferes, vehículos y viajes, que dependen de usuarios.
+// CASCADE: vacía también choferes, vehículos, viajes y ubicaciones, que dependen de usuarios.
 async function vaciar() {
   await pool.query('TRUNCATE usuarios CASCADE');
 }
@@ -48,5 +50,15 @@ probarContratoViajeRepositorio('PostgreSQL', async () => {
     viajes: new ViajeRepositorioPg(pool),
     choferes: new ChoferRepositorioPg(pool),
     usuarios: new UsuarioRepositorioPg(pool),
+  };
+});
+
+probarContratoUbicacionRepositorio('PostgreSQL', async () => {
+  await vaciar();
+  return {
+    ubicaciones: new UbicacionRepositorioPg(pool),
+    choferes: new ChoferRepositorioPg(pool),
+    usuarios: new UsuarioRepositorioPg(pool),
+    viajes: new ViajeRepositorioPg(pool),
   };
 });

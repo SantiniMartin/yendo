@@ -42,8 +42,11 @@ export class ViajeRepositorioMemoria implements ViajeRepositorio {
     const chofer = this.choferes.estadoParaAceptar(choferId);
     if (!chofer) throw new ChoferNoHabilitado(choferId);
 
-    const tieneViajeActivo = [...this.porId.values()].some((v) => v.choferId === choferId && esEstadoActivo(v.estado));
-    const asignado = asignarChofer(viaje, { id: choferId, ...chofer, tieneViajeActivo }, new Date(fecha));
+    const asignado = asignarChofer(
+      viaje,
+      { id: choferId, ...chofer, tieneViajeActivo: this.tieneViajeActivo(choferId) },
+      new Date(fecha),
+    );
     this.porId.set(viajeId, asignado);
     return structuredClone(asignado);
   }
@@ -56,5 +59,11 @@ export class ViajeRepositorioMemoria implements ViajeRepositorio {
     const cambiado = cambiarEstado(viaje, { ...pedido, fecha: new Date(pedido.fecha) });
     this.porId.set(viajeId, cambiado);
     return structuredClone(cambiado);
+  }
+
+  // No es parte del puerto: lo usa UbicacionRepositorioMemoria para dejar
+  // afuera de la búsqueda a los choferes que ya están en un viaje.
+  tieneViajeActivo(choferId: string): boolean {
+    return [...this.porId.values()].some((v) => v.choferId === choferId && esEstadoActivo(v.estado));
   }
 }
