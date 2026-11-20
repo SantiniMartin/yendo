@@ -93,6 +93,23 @@ La búsqueda de cercanos usa PostGIS con un índice espacial (GiST) y `ST_DWithi
 - La ubicación de los choferes es un dato sensible: solo el personal la busca. Las ofertas (#20) van a usar la misma búsqueda desde el servidor.
 - Un chofer solo manda la suya, y si no está disponible (no está trabajando) se rechaza con 409.
 
+### Simulador de choferes
+
+`scripts/simular-choferes.ts` (#23) pone a cientos de choferes a mandar su ubicación al servidor real mientras un operador busca choferes cercanos, y al final muestra cuántos pedidos salieron bien y los tiempos de respuesta (p50, p95, p99). Cada chofer arranca en un punto al azar de la ciudad y se mueve a 30 km/h.
+
+```bash
+# El servidor, con postgres y el límite de tasa alto: todos los pedidos salen de la misma IP
+LIMITE_GENERAL_MAX=100000 LOG_LEVEL=warn npm run dev
+
+# En otra terminal: 500 choferes, uno cada 2 s, durante 3 minutos
+npm run simular -- --choferes 500 --intervalo-ms 2000 --duracion-s 180
+npm run simular -- --ayuda      # todas las opciones (búsquedas por segundo, --json para guardar el resumen)
+npm run simular -- --limpiar    # borra los choferes simulados
+```
+
+- Los choferes simulados (`sim.chofer.0001@yendo.test`, ...) se crean directo en la base y sus tokens se firman con `JWT_SECRETO`: registrarlos y loguearlos por la API chocaría con el límite de 10 por cada 15 minutos.
+- Para comparar con la versión ingenua de la búsqueda (traer todos los choferes y calcular la distancia en JavaScript), arrancar el servidor con `BUSQUEDA_CERCANOS=ingenua`. Los resultados están en el [ADR-006](docs/adr/0006-busqueda-de-choferes-cercanos.md#bajo-carga-con-el-simulador-23).
+
 ## Formato de los errores
 
 Todas las respuestas de error tienen la misma forma, y las genera un único manejador al final de la cadena (`src/infra/http/errores.ts`):
@@ -231,6 +248,7 @@ Todo sale de variables de entorno (en desarrollo, del archivo `.env`) y se valid
 | `PROXIES_DE_CONFIANZA` | No (0) | Cuántos proxies (Nginx, un balanceador) hay delante del servidor |
 | `TARIFA_BASE_CENTAVOS`, `TARIFA_POR_KM_CENTAVOS`, `TARIFA_POR_MINUTO_CENTAVOS`, `TARIFA_MINIMA_CENTAVOS` | No | Precios de la tarifa, en centavos (ver [Tarifa](#tarifa)) |
 | `DISTANCIA_MAXIMA_KM` | No (100) | Un viaje más largo se rechaza |
+| `BUSQUEDA_CERCANOS` | No (indice) | `indice` (PostGIS, ADR-006) o `ingenua` (trae todos y calcula en JavaScript). La ingenua existe solo para comparar (#23) |
 | `LOG_LEVEL` | No (info) | Cuánto detalle se escribe en los logs: `fatal`, `error`, `warn`, `info`, `debug`, `trace` o `silent` |
 | `RUTAS_DE_PRUEBA` | No (false) | Activa `/pruebas/lento` y `/pruebas/error`, solo para las demos. Dejar en `false` en producción |
 
