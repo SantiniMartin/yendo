@@ -3,9 +3,11 @@ import { ChoferRepositorioMemoria } from '../../src/infra/memoria/chofer-reposit
 import { NotificadorMemoria } from '../../src/infra/memoria/notificador-memoria.js';
 import { PagosSimulados } from '../../src/infra/memoria/pagos-simulados.js';
 import { RelojFijo } from '../../src/infra/memoria/reloj-fijo.js';
+import { UbicacionRepositorioMemoria } from '../../src/infra/memoria/ubicacion-repositorio-memoria.js';
 import { UsuarioRepositorioMemoria } from '../../src/infra/memoria/usuario-repositorio-memoria.js';
 import { ViajeRepositorioMemoria } from '../../src/infra/memoria/viaje-repositorio-memoria.js';
 import { probarContratoChoferRepositorio } from '../contratos/chofer-repositorio.js';
+import { probarContratoUbicacionRepositorio } from '../contratos/ubicacion-repositorio.js';
 import { probarContratoUsuarioRepositorio } from '../contratos/usuario-repositorio.js';
 import { probarContratoViajeRepositorio } from '../contratos/viaje-repositorio.js';
 
@@ -20,6 +22,13 @@ probarContratoViajeRepositorio('memoria', async () => {
   const usuarios = new UsuarioRepositorioMemoria();
   const choferes = new ChoferRepositorioMemoria(usuarios);
   return { usuarios, choferes, viajes: new ViajeRepositorioMemoria(choferes) };
+});
+
+probarContratoUbicacionRepositorio('memoria', async () => {
+  const usuarios = new UsuarioRepositorioMemoria();
+  const choferes = new ChoferRepositorioMemoria(usuarios);
+  const viajes = new ViajeRepositorioMemoria(choferes);
+  return { usuarios, choferes, viajes, ubicaciones: new UbicacionRepositorioMemoria(choferes, viajes) };
 });
 
 describe('RelojFijo', () => {

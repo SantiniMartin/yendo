@@ -37,6 +37,18 @@ export function puedeCambiarDisponibilidad(solicitante: Solicitante, choferId: s
   return solicitante.rol === 'chofer' && solicitante.id === choferId;
 }
 
+// Solo el propio chofer manda su ubicación: nadie puede ubicar a otro.
+export function puedeEnviarUbicacion(solicitante: Solicitante, choferId: string): boolean {
+  return solicitante.rol === 'chofer' && solicitante.id === choferId;
+}
+
+// Solo el personal. La posición de los choferes es un dato sensible: un
+// pasajero no tiene por qué saber dónde está cada uno. Las ofertas (#20) usan
+// la búsqueda desde el servidor, sin pasar por esta regla.
+export function puedeBuscarChoferesCercanos(solicitante: Solicitante): boolean {
+  return esPersonal(solicitante);
+}
+
 // Cualquier chofer puede intentar aceptar un viaje solicitado; si está
 // habilitado y libre lo decide el dominio con el chofer bloqueado. Cuando
 // lleguen las ofertas (#20), solo podrá aceptar el chofer al que se le ofreció.

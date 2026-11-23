@@ -1,0 +1,200 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import type { ChoferRepositorio } from '../../src/dominio/puertos/choferes.js';
+import type { Punto } from '../../src/dominio/puertos/distancias.js';
+import type { UbicacionRepositorio } from '../../src/dominio/puertos/ubicaciones.js';
+import type { UsuarioRepositorio } from '../../src/dominio/puertos/usuarios.js';
+import type { ViajeRepositorio } from '../../src/dominio/puertos/viajes.js';
+import type { CriterioCercanos } from '../../src/dominio/ubicacion.js';
+import { DESTINO_DE_PRUEBA, ESTIMACION_DE_PRUEBA } from '../ayudantes/viajes.js';
+
+export interface RepositoriosUbicaciones {
+  ubicaciones: UbicacionRepositorio;
+  choferes: ChoferRepositorio;
+  usuarios: UsuarioRepositorio;
+  viajes: ViajeRepositorio;
+}
+
+// Contrato de UbicacionRepositorio: lo corren la versión en memoria y la de
+// PostgreSQL (#19). Las distancias no se comparan exactas: PostGIS mide sobre
+// el elipsoide y la versión en memoria sobre una esfera.
+export function probarContratoUbicacionRepositorio(nombre: string, crear: () => Promise<RepositoriosUbicaciones>) {
+  const AHORA = new Date('2026-11-19T15:00:00Z');
+  const ANTES = new Date('2026-11-19T14:59:00Z');
+  // El Obelisco, y puntos hacia el norte: 0,001 grados de latitud son unos 111 m.
+  const OBELISCO: Punto = { lat: -34.6037, lng: -58.3816 };
+  const alNorte = (grados: number): Punto => ({ lat: OBELISCO.lat + grados, lng: OBELISCO.lng });
+
+  describe(`UbicacionRepositorio (${nombre})`, () => {
+    let repos: RepositoriosUbicaciones;
+    let siguiente = 0;
+
+    beforeEach(async () => {
+      repos = await crear();
+    });
+
+    // Un chofer habilitado y disponible, que puede recibir viajes.
+    async function choferListo(): Promise<string> {
+      const numero = ++siguiente;
+      const chofer = await repos.choferes.registrar(
+        { email: `chofer${numero}@yendo.test`, nombre: `Chofer ${numero}`, passwordHash: 'h', rol: 'chofer' },
+        { patente: `AB${String(numero).padStart(3, '0')}CD`, marca: 'Fiat', modelo: 'Cronos', color: 'Gris' },
+      );
+      await repos.choferes.habilitar(chofer.usuario.id, ANTES);
+      await repos.choferes.cambiarDisponibilidad(chofer.usuario.id, true);
+      return chofer.usuario.id;
+    }
+
+    const criterio = (cambios: Partial<CriterioCercanos> = {}): CriterioCercanos => ({
+      punto: OBELISCO,
+      radioMetros: 3000,
+      limite: 10,
+      desde: ANTES,
+      ...cambios,
+    });
+    const idsCercanos = async (cambios?: Partial<CriterioCercanos>) =>
+      (await repos.ubicaciones.buscarCercanos(criterio(cambios))).map((c) => c.choferId);
+
+    describe('registrar y ultima', () => {
+      it('un chofer que nunca mandó su ubicación no tiene última', async () => {
+        expect(await repos.ubicaciones.ultima(await choferListo())).toBeNull();
+      });
+
+      it('devuelve null para un id inválido', async () => {
+        expect(await repos.ubicaciones.ultima('no-es-un-uuid')).toBeNull();
+      });
+
+      it('guarda la ubicación con la fecha que se le pasa', async () => {
+        const chofer = await choferListo();
+
+        await repos.ubicaciones.registrar(chofer, OBELISCO, AHORA);
+
+        expect(await repos.ubicaciones.ultima(chofer)).toEqual({ choferId: chofer, punto: OBELISCO, registradaEn: AHORA });
+      });
+
+      it('la nueva reemplaza a la anterior', async () => {
+        const chofer = await choferListo();
+        await repos.ubicaciones.registrar(chofer, OBELISCO, ANTES);
+
+        await repos.ubicaciones.registrar(chofer, alNorte(0.01), AHORA);
+
+        expect((await repos.ubicaciones.ultima(chofer))?.punto).toEqual(alNorte(0.01));
+      });
+
+      it('una ubicación que llega tarde, con fecha anterior, no pisa la más nueva', async () => {
+        const chofer = await choferListo();
+        await repos.ubicaciones.registrar(chofer, alNorte(0.01), AHORA);
+
+        await repos.ubicaciones.registrar(chofer, OBELISCO, ANTES);
+
+        expect(await repos.ubicaciones.ultima(chofer)).toEqual({
+          choferId: chofer,
+          punto: alNorte(0.01),
+          registradaEn: AHORA,
+        });
+      });
+
+      it('no deja cambiar lo guardado modificando lo devuelto', async () => {
+        const chofer = await choferListo();
+        await repos.ubicaciones.registrar(chofer, OBELISCO, AHORA);
+
+        const ultima = (await repos.ubicaciones.ultima(chofer))!;
+        ultima.punto.lat = 0;
+        ultima.registradaEn.setFullYear(1999);
+
+        expect(await repos.ubicaciones.ultima(chofer)).toEqual({ choferId: chofer, punto: OBELISCO, registradaEn: AHORA });
+      });
+    });
+
+    describe('buscarCercanos', () => {
+      it('devuelve los que están dentro del radio, del más cercano al más lejano', async () => {
+        const [aMil, aQuinientos, aCinco] = [await choferListo(), await choferListo(), await choferListo()];
+        await repos.ubicaciones.registrar(aMil, alNorte(0.009), AHORA);
+        await repos.ubicaciones.registrar(aQuinientos, alNorte(0.0045), AHORA);
+        await repos.ubicaciones.registrar(aCinco, alNorte(0.045), AHORA);
+
+        const cercanos = await repos.ubicaciones.buscarCercanos(criterio());
+
+        expect(cercanos.map((c) => c.choferId)).toEqual([aQuinientos, aMil]);
+        expect(cercanos[0]).toMatchObject({ choferId: aQuinientos, punto: alNorte(0.0045), registradaEn: AHORA });
+        // 0,0045 grados son unos 500 m, y 0,009 unos 1000 m (con 1% de margen).
+        expect(Math.abs(cercanos[0]!.distanciaMetros - 499)).toBeLessThan(5);
+        expect(Math.abs(cercanos[1]!.distanciaMetros - 999)).toBeLessThan(10);
+      });
+
+      it('un radio más grande incluye a los más lejanos', async () => {
+        const chofer = await choferListo();
+        await repos.ubicaciones.registrar(chofer, alNorte(0.045), AHORA);
+
+        expect(await idsCercanos({ radioMetros: 3000 })).toEqual([]);
+        expect(await idsCercanos({ radioMetros: 6000 })).toEqual([chofer]);
+      });
+
+      it('devuelve como mucho `limite`, los más cercanos', async () => {
+        const choferes = [await choferListo(), await choferListo(), await choferListo()];
+        for (const [i, chofer] of choferes.entries()) {
+          await repos.ubicaciones.registrar(chofer, alNorte(0.001 * (i + 1)), AHORA);
+        }
+
+        expect(await idsCercanos({ limite: 2 })).toEqual(choferes.slice(0, 2));
+      });
+
+      it('a igual distancia, ordena por id', async () => {
+        const choferes = [await choferListo(), await choferListo(), await choferListo()];
+        for (const chofer of choferes) await repos.ubicaciones.registrar(chofer, alNorte(0.001), AHORA);
+
+        expect(await idsCercanos()).toEqual([...choferes].sort());
+      });
+
+      it('deja afuera a los que no mandan su ubicación desde `desde`', async () => {
+        const [reciente, viejo] = [await choferListo(), await choferListo()];
+        await repos.ubicaciones.registrar(reciente, alNorte(0.002), AHORA);
+        await repos.ubicaciones.registrar(viejo, alNorte(0.001), new Date('2026-11-19T14:50:00Z'));
+
+        expect(await idsCercanos({ desde: ANTES })).toEqual([reciente]);
+      });
+
+      it('deja afuera a los que dejaron de estar disponibles', async () => {
+        const [disponible, noDisponible] = [await choferListo(), await choferListo()];
+        await repos.ubicaciones.registrar(disponible, alNorte(0.002), AHORA);
+        await repos.ubicaciones.registrar(noDisponible, alNorte(0.001), AHORA);
+
+        await repos.choferes.cambiarDisponibilidad(noDisponible, false);
+
+        expect(await idsCercanos()).toEqual([disponible]);
+      });
+
+      it('deja afuera a los que están en un viaje, y los vuelve a incluir cuando termina', async () => {
+        const [libre, enViaje] = [await choferListo(), await choferListo()];
+        await repos.ubicaciones.registrar(libre, alNorte(0.002), AHORA);
+        await repos.ubicaciones.registrar(enViaje, alNorte(0.001), AHORA);
+        const pasajero = await repos.usuarios.crear({
+          email: 'paula@yendo.test',
+          nombre: 'Paula',
+          passwordHash: 'h',
+          rol: 'pasajero',
+        });
+        const viaje = await repos.viajes.crear({
+          pasajeroId: pasajero.id,
+          origen: OBELISCO,
+          destino: DESTINO_DE_PRUEBA,
+          estimacion: ESTIMACION_DE_PRUEBA,
+        });
+
+        await repos.viajes.aceptar(viaje.id, enViaje, AHORA);
+        expect(await idsCercanos()).toEqual([libre]);
+
+        await repos.viajes.cambiarEstado(viaje.id, {
+          hacia: 'cancelado_por_chofer',
+          actor: 'chofer',
+          fecha: AHORA,
+          motivo: 'Se pinchó una goma',
+        });
+        expect(await idsCercanos()).toEqual([enViaje, libre]);
+      });
+
+      it('sin choferes cerca devuelve una lista vacía', async () => {
+        expect(await idsCercanos()).toEqual([]);
+      });
+    });
+  });
+}

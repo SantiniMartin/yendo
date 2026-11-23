@@ -11,12 +11,12 @@ En la columna **Estado**, "en código" significa que ya existe en `src/dominio/`
 | Entidad | Qué representa | Datos principales | Estado |
 | --- | --- | --- | --- |
 | **Usuario** | Cualquier persona que entra al sistema. | id, email (único sin importar mayúsculas), nombre, hash de la contraseña, rol (`pasajero`, `chofer`, `operador`, `admin`), fecha de alta | En código (`usuario.ts`, #7). Registro y login en `autenticacion.ts` (#12). |
-| **Chofer** | Un usuario con rol `chofer` y los datos que hacen falta para manejar. | usuario, vehículo, si está habilitado y desde cuándo, si está disponible o no | En código (`chofer.ts`, #12 y #16). "Ocupado" no se guarda: se deduce de tener un viaje activo (ADR-004). Ubicación en #19. |
+| **Chofer** | Un usuario con rol `chofer` y los datos que hacen falta para manejar. | usuario, vehículo, si está habilitado y desde cuándo, si está disponible o no | En código (`chofer.ts`, #12 y #16). "Ocupado" no se guarda: se deduce de tener un viaje activo (ADR-004). Su última ubicación está en `ubicaciones_actuales` (#19). |
 | **Vehículo** | El auto con el que trabaja un chofer. | id, chofer, patente (única), marca, modelo, color | En código (`chofer.ts`, #12). Se carga al registrar al chofer. |
 | **Viaje** | Un pedido de un pasajero para ir de un punto a otro. | id, pasajero, chofer asignado, origen, destino, tarifa estimada, tarifa final, estado, historial | En código, con su estimación de tarifa (`viaje.ts` y `tarifa.ts`; #14, #16 y #15; tabla `viajes`). La tarifa final llega con #27. |
 | **CambioDeEstado** | Una entrada del historial de un viaje. | desde, hacia, actor, fecha, motivo | En código (`viaje.ts`, #14) |
 | **Oferta** | El ofrecimiento de un viaje a un chofer cercano, que vence si no responde. | id, viaje, chofer, fecha de vencimiento, respuesta (aceptada, rechazada, vencida) | Planificado (#20) |
-| **Ubicación** | La posición de un chofer en un momento dado. | chofer, punto geográfico (`geography`), fecha | Planificado (#19). Retención en #22. |
+| **Ubicación** | La posición de un chofer en un momento dado. | chofer, punto geográfico (`geography`), fecha (la pone el servidor) | En código (`ubicacion.ts`, #19). Tablas `ubicaciones_actuales` (la última de cada chofer, con índice espacial) y `ubicaciones` (historial). ADR-006. Retención en #22. |
 | **Calificación** | La nota que se ponen pasajero y chofer al terminar un viaje (variante F). | viaje, quién califica, a quién, puntaje de 1 a 5, comentario, fecha | Planificado (#25, #26) |
 
 ## Invariantes

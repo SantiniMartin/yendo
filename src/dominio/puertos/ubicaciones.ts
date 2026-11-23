@@ -1,0 +1,19 @@
+import type { ChoferCercano, CriterioCercanos, UbicacionRegistrada } from '../ubicacion.js';
+import type { Punto } from './distancias.js';
+
+// Dónde está cada chofer (#19). Guarda la última posición de cada uno, que es
+// la que se usa para buscar, y el historial de todas las que mandó (para el
+// seguimiento del viaje, #21; la retención del historial es #22). Ver ADR-006.
+export interface UbicacionRepositorio {
+  // Reemplaza la última posición del chofer y agrega una entrada al historial.
+  // Si llega una con fecha anterior a la que ya está, va al historial pero no
+  // pisa la última: la más nueva siempre gana.
+  registrar(choferId: string, punto: Punto, fecha: Date): Promise<void>;
+  // La última posición del chofer, o null si nunca mandó una.
+  ultima(choferId: string): Promise<UbicacionRegistrada | null>;
+  // Los choferes que pueden recibir un viaje: disponibles, sin un viaje activo
+  // y con una ubicación de `desde` en adelante, dentro del radio. Del más
+  // cercano al más lejano; a igual distancia, por id, para que el orden no
+  // dependa de la base.
+  buscarCercanos(criterio: CriterioCercanos): Promise<ChoferCercano[]>;
+}

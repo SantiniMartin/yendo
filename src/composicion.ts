@@ -4,15 +4,18 @@ import type { Distancias } from './dominio/puertos/distancias.js';
 import type { Notificador } from './dominio/puertos/notificador.js';
 import type { Pagos } from './dominio/puertos/pagos.js';
 import { PARAMETROS_TARIFA_POR_DEFECTO, type ParametrosTarifa } from './dominio/tarifa.js';
+import type { UbicacionRepositorio } from './dominio/puertos/ubicaciones.js';
 import type { ViajeRepositorio } from './dominio/puertos/viajes.js';
 import { ChoferRepositorioPg } from './infra/db/chofer-repositorio-pg.js';
 import { migracionesPendientes } from './infra/db/migrar.js';
+import { UbicacionRepositorioPg } from './infra/db/ubicacion-repositorio-pg.js';
 import { UsuarioRepositorioPg } from './infra/db/usuario-repositorio-pg.js';
 import { ViajeRepositorioPg } from './infra/db/viaje-repositorio-pg.js';
 import { DistanciasLineaRecta } from './infra/externos/distancias-linea-recta.js';
 import { ChoferRepositorioMemoria } from './infra/memoria/chofer-repositorio-memoria.js';
 import { NotificadorMemoria } from './infra/memoria/notificador-memoria.js';
 import { PagosSimulados } from './infra/memoria/pagos-simulados.js';
+import { UbicacionRepositorioMemoria } from './infra/memoria/ubicacion-repositorio-memoria.js';
 import { UsuarioRepositorioMemoria } from './infra/memoria/usuario-repositorio-memoria.js';
 import { ViajeRepositorioMemoria } from './infra/memoria/viaje-repositorio-memoria.js';
 import { RelojSistema } from './infra/reloj-sistema.js';
@@ -26,6 +29,8 @@ import { TokensJwt } from './infra/seguridad/tokens-jwt.js';
 // Incluye usuarios, choferes, contraseñas, tokens y reloj (DependenciasAutenticacion).
 export interface Dependencias extends DependenciasAutenticacion {
   viajes: ViajeRepositorio;
+  // Dónde está cada chofer y la búsqueda de cercanos (#19).
+  ubicaciones: UbicacionRepositorio;
   // Los precios con los que se calculan las tarifas.
   parametrosTarifa: ParametrosTarifa;
   notificador: Notificador;
@@ -78,11 +83,13 @@ export function crearDependencias(opciones: OpcionesComposicion): Dependencias {
   if (opciones.persistencia === 'memoria') {
     const usuarios = new UsuarioRepositorioMemoria(reloj);
     const choferes = new ChoferRepositorioMemoria(usuarios);
+    const viajes = new ViajeRepositorioMemoria(choferes);
     return {
       ...comunes,
       usuarios,
       choferes,
-      viajes: new ViajeRepositorioMemoria(choferes),
+      viajes,
+      ubicaciones: new UbicacionRepositorioMemoria(choferes, viajes),
       baseLista: async () => true,
       cerrar: async () => {},
     };
@@ -107,6 +114,7 @@ export function crearDependencias(opciones: OpcionesComposicion): Dependencias {
     usuarios: new UsuarioRepositorioPg(pool),
     choferes: new ChoferRepositorioPg(pool),
     viajes: new ViajeRepositorioPg(pool),
+    ubicaciones: new UbicacionRepositorioPg(pool),
     baseLista: async () => {
       try {
         return (await migracionesPendientes(pool)).length === 0;
