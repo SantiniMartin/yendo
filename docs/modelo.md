@@ -17,6 +17,7 @@ En la columna **Estado**, "en código" significa que ya existe en `src/dominio/`
 | **CambioDeEstado** | Una entrada del historial de un viaje. | desde, hacia, actor, fecha, motivo | En código (`viaje.ts`, #14) |
 | **Oferta** | El ofrecimiento de un viaje a un chofer cercano, que vence si no responde. | id, viaje, chofer, fecha de vencimiento, respuesta (aceptada, rechazada, vencida) | Planificado (#20) |
 | **Ubicación** | La posición de un chofer en un momento dado. | chofer, punto geográfico (`geography`), fecha (la pone el servidor) | En código (`ubicacion.ts`, #19). Tablas `ubicaciones_actuales` (la última de cada chofer, con índice espacial) y `ubicaciones` (historial). ADR-006. Retención en #22. |
+| **Evento** | Un aviso de que algo ya le pasó a un viaje, para que otras partes reaccionen. | id, tipo, datos, fecha | En código (`eventos.ts`, #41). Tabla `eventos_outbox`, escrita en la misma transacción que el cambio (ADR-007). |
 | **Calificación** | La nota que se ponen pasajero y chofer al terminar un viaje (variante F). | viaje, quién califica, a quién, puntaje de 1 a 5, comentario, fecha | Planificado (#25, #26) |
 
 ## Invariantes

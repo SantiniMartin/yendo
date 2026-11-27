@@ -1,12 +1,16 @@
 import pg from 'pg';
 import { afterAll, beforeAll } from 'vitest';
 import { ChoferRepositorioPg } from '../../src/infra/db/chofer-repositorio-pg.js';
+import { DeduplicadorPg } from '../../src/infra/db/deduplicador-pg.js';
 import { migrar } from '../../src/infra/db/migrar.js';
+import { OutboxPg } from '../../src/infra/db/outbox-pg.js';
 import { UbicacionRepositorioPgIngenua } from '../../src/infra/db/ubicacion-repositorio-pg-ingenua.js';
 import { UbicacionRepositorioPg } from '../../src/infra/db/ubicacion-repositorio-pg.js';
 import { UsuarioRepositorioPg } from '../../src/infra/db/usuario-repositorio-pg.js';
 import { ViajeRepositorioPg } from '../../src/infra/db/viaje-repositorio-pg.js';
 import { probarContratoChoferRepositorio } from '../contratos/chofer-repositorio.js';
+import { probarContratoDeduplicador } from '../contratos/deduplicador.js';
+import { probarContratoOutbox } from '../contratos/outbox.js';
 import { probarContratoUbicacionRepositorio } from '../contratos/ubicacion-repositorio.js';
 import { probarContratoUsuarioRepositorio } from '../contratos/usuario-repositorio.js';
 import { probarContratoViajeRepositorio } from '../contratos/viaje-repositorio.js';
@@ -31,8 +35,9 @@ afterAll(async () => {
 });
 
 // CASCADE: vacía también choferes, vehículos, viajes y ubicaciones, que dependen de usuarios.
+// Los eventos no tienen clave foránea a nada: se vacían aparte.
 async function vaciar() {
-  await pool.query('TRUNCATE usuarios CASCADE');
+  await pool.query('TRUNCATE usuarios, eventos_outbox, eventos_procesados CASCADE');
 }
 
 probarContratoUsuarioRepositorio('PostgreSQL', async () => {
@@ -73,4 +78,19 @@ probarContratoUbicacionRepositorio('PostgreSQL, búsqueda ingenua', async () => 
     usuarios: new UsuarioRepositorioPg(pool),
     viajes: new ViajeRepositorioPg(pool),
   };
+});
+
+probarContratoOutbox('PostgreSQL', async () => {
+  await vaciar();
+  return {
+    outbox: new OutboxPg(pool),
+    viajes: new ViajeRepositorioPg(pool),
+    choferes: new ChoferRepositorioPg(pool),
+    usuarios: new UsuarioRepositorioPg(pool),
+  };
+});
+
+probarContratoDeduplicador('PostgreSQL', async () => {
+  await vaciar();
+  return new DeduplicadorPg(pool);
 });
