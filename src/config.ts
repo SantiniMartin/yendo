@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { PERSISTENCIAS, type Persistencia } from './composicion.js';
+import { BUSQUEDAS_CERCANOS, PERSISTENCIAS, type BusquedaCercanos, type Persistencia } from './composicion.js';
 import { PARAMETROS_TARIFA_POR_DEFECTO as TARIFA, type ParametrosTarifa } from './dominio/tarifa.js';
 import { LIMITES_POR_DEFECTO, type LimitesDeTasa } from './infra/http/seguridad.js';
 import { NIVELES_DE_LOG, type NivelDeLog } from './infra/registro.js';
@@ -31,6 +31,8 @@ export interface Config {
   proxiesDeConfianza: number;
   // Los precios con los que se calculan las tarifas.
   tarifa: ParametrosTarifa;
+  // Con índice espacial o la versión ingenua, para comparar (#23).
+  busquedaCercanos: BusquedaCercanos;
 }
 
 // Un origen es como http://localhost:5173: protocolo, servidor y puerto, sin
@@ -111,6 +113,9 @@ const esquema = z
     TARIFA_POR_MINUTO_CENTAVOS: entero(TARIFA.porMinutoCentavos, 0),
     TARIFA_MINIMA_CENTAVOS: entero(TARIFA.minimaCentavos, 0),
     DISTANCIA_MAXIMA_KM: entero(TARIFA.distanciaMaximaMetros / 1000, 1),
+    BUSQUEDA_CERCANOS: z
+      .enum(BUSQUEDAS_CERCANOS, { error: `tiene que ser ${BUSQUEDAS_CERCANOS.join(' o ')}` })
+      .default('indice'),
     LOG_LEVEL: z.enum(NIVELES_DE_LOG, { error: `tiene que ser ${NIVELES_DE_LOG.join(', ')}` }).default('info'),
   })
   // Una regla que mira dos variables a la vez.
@@ -160,5 +165,6 @@ export function leerConfig(entorno: NodeJS.ProcessEnv = process.env): Config {
       minimaCentavos: datos.TARIFA_MINIMA_CENTAVOS,
       distanciaMaximaMetros: datos.DISTANCIA_MAXIMA_KM * 1000,
     },
+    busquedaCercanos: datos.BUSQUEDA_CERCANOS,
   };
 }
