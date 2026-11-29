@@ -93,6 +93,23 @@ La búsqueda de cercanos usa PostGIS con un índice espacial (GiST) y `ST_DWithi
 - La ubicación de los choferes es un dato sensible: solo el personal la busca. Las ofertas (#20) van a usar la misma búsqueda desde el servidor.
 - Un chofer solo manda la suya, y si no está disponible (no está trabajando) se rechaza con 409.
 
+### Simulador de choferes
+
+`scripts/simular-choferes.ts` (#23) pone a cientos de choferes a mandar su ubicación al servidor real mientras un operador busca choferes cercanos, y al final muestra cuántos pedidos salieron bien y los tiempos de respuesta (p50, p95, p99). Cada chofer arranca en un punto al azar de la ciudad y se mueve a 30 km/h.
+
+```bash
+# El servidor, con postgres y el límite de tasa alto: todos los pedidos salen de la misma IP
+LIMITE_GENERAL_MAX=100000 LOG_LEVEL=warn npm run dev
+
+# En otra terminal: 500 choferes, uno cada 2 s, durante 3 minutos
+npm run simular -- --choferes 500 --intervalo-ms 2000 --duracion-s 180
+npm run simular -- --ayuda      # todas las opciones (búsquedas por segundo, --json para guardar el resumen)
+npm run simular -- --limpiar    # borra los choferes simulados
+```
+
+- Los choferes simulados (`sim.chofer.0001@yendo.test`, ...) se crean directo en la base y sus tokens se firman con `JWT_SECRETO`: registrarlos y loguearlos por la API chocaría con el límite de 10 por cada 15 minutos.
+- Para comparar con la versión ingenua de la búsqueda (traer todos los choferes y calcular la distancia en JavaScript), arrancar el servidor con `BUSQUEDA_CERCANOS=ingenua`. Los resultados están en el [ADR-006](docs/adr/0006-busqueda-de-choferes-cercanos.md#bajo-carga-con-el-simulador-23).
+
 ## Formato de los errores
 
 Todas las respuestas de error tienen la misma forma, y las genera un único manejador al final de la cadena (`src/infra/http/errores.ts`):
@@ -212,6 +229,23 @@ Todo va en **centavos enteros** (con decimales se acumulan errores de redondeo) 
 
 Ejemplo (3,6 km y 8 min 35 s): 80.000 + 3.578 x 35 + 515 x 8.000 / 60 = 273.897 centavos, es decir $2.738,97.
 
+## Eventos
+
+Cuando a un viaje le pasa algo, se publica un evento para que otras partes reaccionen sin que el caso de uso las conozca (#41). Se usa el patrón **outbox**: el evento se guarda en la tabla `eventos_outbox` en la misma transacción que el cambio, así nunca hay un evento de un cambio que se deshizo ni un cambio sin su evento. Por qué así y no con `LISTEN/NOTIFY` o un broker: [ADR-007](docs/adr/0007-eventos-con-outbox.md).
+
+| Evento | Cuándo | Quién reacciona hoy |
+|---|---|---|
+| `ViajeSolicitado` | Un pasajero pide un viaje | Nadie todavía (ofertas, #20) |
+| `ViajeAsignado` | Un chofer acepta | Aviso al pasajero (`viaje-aceptado`) |
+| `ViajeCancelado` | Alguien cancela | Aviso a la otra parte (`viaje-cancelado`, con el motivo) |
+| `ViajeFinalizado` | El chofer termina el viaje | Aviso al pasajero (`viaje-finalizado`) |
+| `CalificacionRegistrada` | Lo emite la calificación (#25) | Promedio del chofer (#26) |
+
+- Un proceso del servidor (`DespachadorOutbox`) mira la tabla cada medio segundo y entrega los pendientes. Con varias instancias del servidor no se pisan (`FOR UPDATE SKIP LOCKED`).
+- Si un consumidor falla, el evento se reintenta en la próxima pasada. Después de 5 fallas se descarta y queda guardado con el error (`descartado_en`, `ultimo_error`).
+- La entrega es **al menos una vez**: un evento puede llegar dos veces. Cada consumidor se envuelve con `idempotente(nombre, ...)`, que anota en `eventos_procesados` qué evento ya procesó y no repite el efecto.
+- Para agregar un consumidor: escribir un `Manejador` en `src/dominio/suscriptores.ts` y suscribirlo en `armarEventos` (`src/composicion.ts`) con un nombre propio.
+
 ## Configuración
 
 Todo sale de variables de entorno (en desarrollo, del archivo `.env`) y se valida al arrancar con zod en `src/config.ts`. Si falta una o está mal, el servidor no arranca: dice qué variables arreglar y sale con código 1.
@@ -231,12 +265,13 @@ Todo sale de variables de entorno (en desarrollo, del archivo `.env`) y se valid
 | `PROXIES_DE_CONFIANZA` | No (0) | Cuántos proxies (Nginx, un balanceador) hay delante del servidor |
 | `TARIFA_BASE_CENTAVOS`, `TARIFA_POR_KM_CENTAVOS`, `TARIFA_POR_MINUTO_CENTAVOS`, `TARIFA_MINIMA_CENTAVOS` | No | Precios de la tarifa, en centavos (ver [Tarifa](#tarifa)) |
 | `DISTANCIA_MAXIMA_KM` | No (100) | Un viaje más largo se rechaza |
+| `BUSQUEDA_CERCANOS` | No (indice) | `indice` (PostGIS, ADR-006) o `ingenua` (trae todos y calcula en JavaScript). La ingenua existe solo para comparar (#23) |
 | `LOG_LEVEL` | No (info) | Cuánto detalle se escribe en los logs: `fatal`, `error`, `warn`, `info`, `debug`, `trace` o `silent` |
 | `RUTAS_DE_PRUEBA` | No (false) | Activa `/pruebas/lento` y `/pruebas/error`, solo para las demos. Dejar en `false` en producción |
 
 ## Apagado ordenado
 
-Ante `SIGTERM` (lo manda Docker) o Ctrl+C, el servidor deja de aceptar conexiones, `/ready` pasa a 503, termina los pedidos en curso, cierra la base y sale con código 0. Si pasado `PLAZO_APAGADO_MS` todavía quedan pedidos, sale igual con código 1.
+Ante `SIGTERM` (lo manda Docker) o Ctrl+C, el servidor deja de aceptar conexiones, `/ready` pasa a 503, termina los pedidos en curso, frena el despachador de eventos (esperando la pasada en curso), cierra la base y sale con código 0. Si pasado `PLAZO_APAGADO_MS` todavía quedan pedidos, sale igual con código 1.
 
 Para verlo: arrancar con `RUTAS_DE_PRUEBA=true`, pedir `curl localhost:3000/pruebas/lento?ms=8000` y, mientras espera, apretar Ctrl+C en el servidor. La respuesta llega igual antes de que el proceso termine.
 
@@ -261,4 +296,4 @@ npm test                   # tests que no necesitan base de datos
 npm run test:integracion   # tests contra PostgreSQL (necesita docker compose up)
 ```
 
-Los tests concurrentes del problema central (#17) están en `tests/integracion/concurrencia.test.ts`. Que la búsqueda de cercanos use el índice espacial con miles de choferes lo prueba `tests/integracion/ubicaciones-indice.test.ts`.
+Los tests concurrentes del problema central (#17) están en `tests/integracion/concurrencia.test.ts`. Que la búsqueda de cercanos use el índice espacial con miles de choferes lo prueba `tests/integracion/ubicaciones-indice.test.ts`. Los de eventos, con varios despachadores a la vez y entregas duplicadas, están en `tests/integracion/eventos.test.ts`.

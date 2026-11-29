@@ -7,12 +7,17 @@ export interface NuevoViaje {
   origen: Punto;
   destino: Punto;
   estimacion: Estimacion;
+  // La hora del servidor al pedirlo. Es también la del evento ViajeSolicitado.
+  solicitadoEn: Date;
 }
 
 // Cada operación que cambia un viaje es atómica: lee el viaje bloqueado,
 // aplica la regla del dominio y guarda, sin que otro pedido se meta en el
 // medio (ADR-004). Por eso no hay un "guardar(viaje)" genérico: leer, cambiar
 // y guardar por separado deja una ventana para que dos pedidos se pisen.
+//
+// Cada operación que cambia un viaje guarda además su evento (eventos.ts) en
+// la outbox, dentro de la misma transacción (#41, ADR-007).
 export interface ViajeRepositorio {
   crear(datos: NuevoViaje): Promise<Viaje>;
   buscarPorId(id: string): Promise<Viaje | null>;

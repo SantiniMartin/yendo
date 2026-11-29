@@ -45,6 +45,8 @@ const servidor = app.listen(config.puerto, (error) => {
     return;
   }
   registro.info({ puerto: config.puerto }, 'servidor escuchando');
+  // Recién con el servidor arriba: entrega los eventos de la outbox (#41).
+  dependencias.despachador.iniciar();
 });
 
 // SIGTERM la manda Docker al parar el contenedor; SIGINT es Ctrl+C.

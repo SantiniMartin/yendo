@@ -1,19 +1,29 @@
 import pg from 'pg';
 import type { DependenciasAutenticacion } from './dominio/autenticacion.js';
 import type { Distancias } from './dominio/puertos/distancias.js';
+import type { Deduplicador, Outbox } from './dominio/puertos/eventos.js';
 import type { Notificador } from './dominio/puertos/notificador.js';
+import type { Reloj } from './dominio/puertos/reloj.js';
 import type { Pagos } from './dominio/puertos/pagos.js';
 import { PARAMETROS_TARIFA_POR_DEFECTO, type ParametrosTarifa } from './dominio/tarifa.js';
 import type { UbicacionRepositorio } from './dominio/puertos/ubicaciones.js';
 import type { ViajeRepositorio } from './dominio/puertos/viajes.js';
+import { idempotente, notificarViajes } from './dominio/suscriptores.js';
 import { ChoferRepositorioPg } from './infra/db/chofer-repositorio-pg.js';
+import { DeduplicadorPg } from './infra/db/deduplicador-pg.js';
 import { migracionesPendientes } from './infra/db/migrar.js';
+import { OutboxPg } from './infra/db/outbox-pg.js';
+import { UbicacionRepositorioPgIngenua } from './infra/db/ubicacion-repositorio-pg-ingenua.js';
 import { UbicacionRepositorioPg } from './infra/db/ubicacion-repositorio-pg.js';
 import { UsuarioRepositorioPg } from './infra/db/usuario-repositorio-pg.js';
 import { ViajeRepositorioPg } from './infra/db/viaje-repositorio-pg.js';
+import { DespachadorOutbox } from './infra/eventos/despachador-outbox.js';
+import { PublicadorEventosMemoria } from './infra/eventos/publicador-memoria.js';
 import { DistanciasLineaRecta } from './infra/externos/distancias-linea-recta.js';
 import { ChoferRepositorioMemoria } from './infra/memoria/chofer-repositorio-memoria.js';
+import { DeduplicadorMemoria } from './infra/memoria/deduplicador-memoria.js';
 import { NotificadorMemoria } from './infra/memoria/notificador-memoria.js';
+import { OutboxMemoria } from './infra/memoria/outbox-memoria.js';
 import { PagosSimulados } from './infra/memoria/pagos-simulados.js';
 import { UbicacionRepositorioMemoria } from './infra/memoria/ubicacion-repositorio-memoria.js';
 import { UsuarioRepositorioMemoria } from './infra/memoria/usuario-repositorio-memoria.js';
@@ -36,6 +46,10 @@ export interface Dependencias extends DependenciasAutenticacion {
   notificador: Notificador;
   pagos: Pagos;
   distancias: Distancias;
+  // Los eventos (#41, ADR-007): dónde se suscriben los consumidores y el
+  // proceso que los entrega. servidor.ts lo arranca y cerrar() lo frena.
+  eventos: PublicadorEventosMemoria;
+  despachador: DespachadorOutbox;
   // Escribe los logs en JSON. Va en las dependencias para que los tests
   // puedan leer lo que se escribió.
   registro: Registro;
@@ -43,12 +57,19 @@ export interface Dependencias extends DependenciasAutenticacion {
   // base (modo memoria) siempre es true. Nunca lanza un error: si algo falla,
   // devuelve false. Lo usa /ready.
   baseLista(): Promise<boolean>;
-  // Libera lo que haya que liberar al apagar (el pool de conexiones).
+  // Libera lo que haya que liberar al apagar: frena el despachador de eventos
+  // y después cierra el pool de conexiones.
   cerrar(): Promise<void>;
 }
 
 export const PERSISTENCIAS = ['memoria', 'postgres'] as const;
 export type Persistencia = (typeof PERSISTENCIAS)[number];
+
+// Cómo se buscan los choferes cercanos con PostgreSQL: con el índice espacial
+// (ADR-006) o con la versión ingenua, que existe solo para comparar (#23). En
+// memoria siempre es la ingenua.
+export const BUSQUEDAS_CERCANOS = ['indice', 'ingenua'] as const;
+export type BusquedaCercanos = (typeof BUSQUEDAS_CERCANOS)[number];
 
 export interface OpcionesComposicion {
   persistencia: Persistencia;
@@ -61,6 +82,25 @@ export interface OpcionesComposicion {
   nivelLog?: NivelDeLog;
   // Los parámetros de la tarifa. Por defecto, PARAMETROS_TARIFA_POR_DEFECTO.
   tarifa?: ParametrosTarifa;
+  // Por defecto, 'indice'.
+  busquedaCercanos?: BusquedaCercanos;
+}
+
+// Conecta los consumidores de eventos con el despachador. Es la misma para los
+// dos modos y para las dependencias de los tests: solo cambian la outbox y el
+// deduplicador.
+export function armarEventos(partes: {
+  outbox: Outbox;
+  deduplicador: Deduplicador;
+  notificador: Notificador;
+  reloj: Reloj;
+  registro: Registro;
+}): { eventos: PublicadorEventosMemoria; despachador: DespachadorOutbox } {
+  const eventos = new PublicadorEventosMemoria();
+  // Cada consumidor con su nombre: el deduplicador recuerda qué procesó cada uno.
+  eventos.suscribir('*', idempotente('notificaciones', partes.deduplicador, notificarViajes(partes.notificador)));
+  const despachador = new DespachadorOutbox(partes.outbox, eventos, partes.reloj, partes.registro);
+  return { eventos, despachador };
 }
 
 export function crearDependencias(opciones: OpcionesComposicion): Dependencias {
@@ -69,9 +109,10 @@ export function crearDependencias(opciones: OpcionesComposicion): Dependencias {
 
   // Por ahora no hay notificador real (llega con #21) ni proveedor de pagos
   // (el cobro es simulado): los dos modos usan los mismos.
+  const notificador = new NotificadorMemoria();
   const comunes = {
     reloj,
-    notificador: new NotificadorMemoria(),
+    notificador,
     pagos: new PagosSimulados(),
     distancias: new DistanciasLineaRecta(),
     registro,
@@ -83,15 +124,25 @@ export function crearDependencias(opciones: OpcionesComposicion): Dependencias {
   if (opciones.persistencia === 'memoria') {
     const usuarios = new UsuarioRepositorioMemoria(reloj);
     const choferes = new ChoferRepositorioMemoria(usuarios);
-    const viajes = new ViajeRepositorioMemoria(choferes);
+    const outbox = new OutboxMemoria();
+    const { eventos, despachador } = armarEventos({
+      outbox,
+      deduplicador: new DeduplicadorMemoria(),
+      notificador,
+      reloj,
+      registro,
+    });
+    const viajes = new ViajeRepositorioMemoria(choferes, outbox);
     return {
       ...comunes,
       usuarios,
       choferes,
       viajes,
       ubicaciones: new UbicacionRepositorioMemoria(choferes, viajes),
+      eventos,
+      despachador,
       baseLista: async () => true,
-      cerrar: async () => {},
+      cerrar: () => despachador.detener(),
     };
   }
 
@@ -109,12 +160,20 @@ export function crearDependencias(opciones: OpcionesComposicion): Dependencias {
     // parámetros de la conexión, que no tienen que ir a los logs.
     registro.error({ mensaje: error.message }, 'se perdió una conexión inactiva con la base');
   });
+  const { eventos, despachador } = armarEventos({
+    outbox: new OutboxPg(pool),
+    deduplicador: new DeduplicadorPg(pool),
+    notificador,
+    reloj,
+    registro,
+  });
   return {
     ...comunes,
     usuarios: new UsuarioRepositorioPg(pool),
     choferes: new ChoferRepositorioPg(pool),
     viajes: new ViajeRepositorioPg(pool),
-    ubicaciones: new UbicacionRepositorioPg(pool),
+    ubicaciones:
+      opciones.busquedaCercanos === 'ingenua' ? new UbicacionRepositorioPgIngenua(pool) : new UbicacionRepositorioPg(pool),
     baseLista: async () => {
       try {
         return (await migracionesPendientes(pool)).length === 0;
@@ -122,6 +181,11 @@ export function crearDependencias(opciones: OpcionesComposicion): Dependencias {
         return false;
       }
     },
-    cerrar: () => pool.end(),
+    eventos,
+    despachador,
+    cerrar: async () => {
+      await despachador.detener();
+      await pool.end();
+    },
   };
 }
