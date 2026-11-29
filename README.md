@@ -68,6 +68,7 @@ Todas las rutas, salvo registro, login, `/health` y `/ready`, piden `Authorizati
 | POST | `/viajes/:id/cancelar` | El pasajero del viaje | `{ "motivo": "..." }` |
 | POST | `/viajes/:id/en-camino` | El chofer del viaje | Sale a buscar al pasajero (`chofer_en_camino`) |
 | POST | `/viajes/:id/iniciar` | El chofer del viaje | El pasajero subió (`en_curso`): desde acá se mide el tiempo real |
+| POST | `/viajes/:id/calificacion` | El pasajero o el chofer del viaje | `{ "puntaje": 1..5 }`. Solo un viaje finalizado, dentro del plazo y una vez por parte (ver [Calificaciones](#calificaciones)) |
 | POST | `/viajes/:id/finalizar` | El chofer del viaje | Termina el viaje y devuelve `tarifaFinal` con la diferencia explicada. Fuera de orden: 409 `transicion_invalida` |
 | GET | `/health` | Cualquiera | El proceso está vivo (200) |
 | GET | `/ready` | Cualquiera | Puede atender pedidos: la base contesta y las migraciones están aplicadas (200), o está cerrando o sin base lista (503) |
@@ -239,6 +240,21 @@ Todo va en **centavos enteros** (con decimales se acumulan errores de redondeo) 
 
 Ejemplo (3,6 km y 8 min 35 s): 80.000 + 3.578 x 35 + 515 x 8.000 / 60 = 273.897 centavos, es decir $2.738,97.
 
+## Calificaciones
+
+Variante F (#25): al terminar el viaje, el pasajero califica al chofer y el chofer al pasajero, con un puntaje entero de 1 a 5 (`POST /viajes/:id/calificacion`).
+
+| Regla | Cómo se cumple | Si no se cumple |
+|---|---|---|
+| Solo quien viajó | `prepararCalificacion` (`src/dominio/calificacion.ts`) mira si es el pasajero o el chofer del viaje | 404, igual que un viaje que no existe |
+| Solo un viaje que se hizo | El viaje tiene que estar `finalizado` | 409 `viaje_no_calificable` |
+| Dentro de la ventana | Hasta `CALIFICACION_VENTANA_HORAS` después de finalizar | 409 `fuera_de_ventana` |
+| Una por viaje y por parte | Restricción `UNIQUE (viaje_id, parte)` en la tabla `calificaciones` | 409 `calificacion_duplicada` |
+
+**El doble click.** Si el usuario toca el botón dos veces, llegan dos pedidos iguales a la vez. Leer "¿ya calificó?" y después insertar dejaría pasar a los dos (la misma ventana que en la aceptación, ADR-004). Por eso no se lee antes: se intenta el `INSERT` y la base decide. El segundo `INSERT` espera en el índice de la restricción UNIQUE a que el primero termine, y cuando el primero confirma, falla con el código 23505. Ese error se traduce a `CalificacionDuplicada` y a un 409. Lo prueba el contrato `tests/contratos/calificacion-repositorio.ts` con 2 y con 10 envíos simultáneos contra PostgreSQL.
+
+La respuesta no trae los ids de quién califica ni de quién es calificado. La calificación y su evento `CalificacionRegistrada` se guardan en la misma transacción.
+
 ## Eventos
 
 Cuando a un viaje le pasa algo, se publica un evento para que otras partes reaccionen sin que el caso de uso las conozca (#41). Se usa el patrón **outbox**: el evento se guarda en la tabla `eventos_outbox` en la misma transacción que el cambio, así nunca hay un evento de un cambio que se deshizo ni un cambio sin su evento. Por qué así y no con `LISTEN/NOTIFY` o un broker: [ADR-007](docs/adr/0007-eventos-con-outbox.md).
@@ -249,7 +265,7 @@ Cuando a un viaje le pasa algo, se publica un evento para que otras partes reacc
 | `ViajeAsignado` | Un chofer acepta | Aviso al pasajero (`viaje-aceptado`) |
 | `ViajeCancelado` | Alguien cancela | Aviso a la otra parte (`viaje-cancelado`, con el motivo) |
 | `ViajeFinalizado` | El chofer termina el viaje | Aviso al pasajero (`viaje-finalizado`) |
-| `CalificacionRegistrada` | Lo emite la calificación (#25) | Promedio del chofer (#26) |
+| `CalificacionRegistrada` | Alguien califica un viaje (#25) | Nadie todavía (promedio del chofer, #26) |
 
 - Un proceso del servidor (`DespachadorOutbox`) mira la tabla cada medio segundo y entrega los pendientes. Con varias instancias del servidor no se pisan (`FOR UPDATE SKIP LOCKED`).
 - Si un consumidor falla, el evento se reintenta en la próxima pasada. Después de 5 fallas se descarta y queda guardado con el error (`descartado_en`, `ultimo_error`).
@@ -300,6 +316,7 @@ Todo sale de variables de entorno (en desarrollo, del archivo `.env`) y se valid
 | `PROXIES_DE_CONFIANZA` | No (0) | Cuántos proxies (Nginx, un balanceador) hay delante del servidor |
 | `TARIFA_BASE_CENTAVOS`, `TARIFA_POR_KM_CENTAVOS`, `TARIFA_POR_MINUTO_CENTAVOS`, `TARIFA_MINIMA_CENTAVOS` | No | Precios de la tarifa, en centavos (ver [Tarifa](#tarifa)) |
 | `DISTANCIA_MAXIMA_KM` | No (100) | Un viaje más largo se rechaza |
+| `CALIFICACION_VENTANA_HORAS` | No (24) | Cuántas horas después de finalizar el viaje se puede calificar |
 | `BUSQUEDA_CERCANOS` | No (indice) | `indice` (PostGIS, ADR-006) o `ingenua` (trae todos y calcula en JavaScript). La ingenua existe solo para comparar (#23) |
 | `LOG_LEVEL` | No (info) | Cuánto detalle se escribe en los logs: `fatal`, `error`, `warn`, `info`, `debug`, `trace` o `silent` |
 | `RUTAS_DE_PRUEBA` | No (false) | Activa `/pruebas/lento` y `/pruebas/error`, solo para las demos. Dejar en `false` en producción |

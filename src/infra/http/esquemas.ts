@@ -66,6 +66,11 @@ const punto = z.strictObject({
 
 // Sirve para pedir un viaje y para estimarlo. No trae precio ni pasajero: la
 // tarifa la calcula el servidor y el pasajero sale del token.
+// Un puntaje de 1 a 5, entero. Nada más: quién califica sale del token.
+export const esquemaCalificacion = z.strictObject({
+  puntaje: z.number().int('tiene que ser un número entero').min(1).max(5),
+});
+
 export const esquemaPedidoDeViaje = z.strictObject({
   origen: punto,
   destino: punto,

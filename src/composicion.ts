@@ -1,5 +1,7 @@
 import pg from 'pg';
 import type { DependenciasAutenticacion } from './dominio/autenticacion.js';
+import { VENTANA_CALIFICACION_HORAS_POR_DEFECTO } from './dominio/calificacion.js';
+import type { CalificacionRepositorio } from './dominio/puertos/calificaciones.js';
 import type { Distancias } from './dominio/puertos/distancias.js';
 import type { Deduplicador, Outbox } from './dominio/puertos/eventos.js';
 import type { IdempotenciaRepositorio } from './dominio/puertos/idempotencia.js';
@@ -10,6 +12,7 @@ import { PARAMETROS_TARIFA_POR_DEFECTO, type ParametrosTarifa } from './dominio/
 import type { UbicacionRepositorio } from './dominio/puertos/ubicaciones.js';
 import type { ViajeRepositorio } from './dominio/puertos/viajes.js';
 import { idempotente, notificarViajes } from './dominio/suscriptores.js';
+import { CalificacionRepositorioPg } from './infra/db/calificacion-repositorio-pg.js';
 import { ChoferRepositorioPg } from './infra/db/chofer-repositorio-pg.js';
 import { DeduplicadorPg } from './infra/db/deduplicador-pg.js';
 import { migracionesPendientes } from './infra/db/migrar.js';
@@ -22,6 +25,7 @@ import { ViajeRepositorioPg } from './infra/db/viaje-repositorio-pg.js';
 import { DespachadorOutbox } from './infra/eventos/despachador-outbox.js';
 import { PublicadorEventosMemoria } from './infra/eventos/publicador-memoria.js';
 import { DistanciasLineaRecta } from './infra/externos/distancias-linea-recta.js';
+import { CalificacionRepositorioMemoria } from './infra/memoria/calificacion-repositorio-memoria.js';
 import { ChoferRepositorioMemoria } from './infra/memoria/chofer-repositorio-memoria.js';
 import { DeduplicadorMemoria } from './infra/memoria/deduplicador-memoria.js';
 import { IdempotenciaRepositorioMemoria } from './infra/memoria/idempotencia-repositorio-memoria.js';
@@ -48,6 +52,9 @@ export interface Dependencias extends DependenciasAutenticacion {
   idempotencia: IdempotenciaRepositorio;
   // Los precios con los que se calculan las tarifas.
   parametrosTarifa: ParametrosTarifa;
+  // Las calificaciones mutuas y su plazo (variante F, #25).
+  calificaciones: CalificacionRepositorio;
+  ventanaCalificacionHoras: number;
   notificador: Notificador;
   pagos: Pagos;
   distancias: Distancias;
@@ -89,6 +96,8 @@ export interface OpcionesComposicion {
   tarifa?: ParametrosTarifa;
   // Por defecto, 'indice'.
   busquedaCercanos?: BusquedaCercanos;
+  // Por defecto, VENTANA_CALIFICACION_HORAS_POR_DEFECTO.
+  ventanaCalificacionHoras?: number;
 }
 
 // Conecta los consumidores de eventos con el despachador. Es la misma para los
@@ -122,6 +131,7 @@ export function crearDependencias(opciones: OpcionesComposicion): Dependencias {
     distancias: new DistanciasLineaRecta(),
     registro,
     parametrosTarifa: opciones.tarifa ?? PARAMETROS_TARIFA_POR_DEFECTO,
+    ventanaCalificacionHoras: opciones.ventanaCalificacionHoras ?? VENTANA_CALIFICACION_HORAS_POR_DEFECTO,
     contrasenas: new ContrasenasArgon2(),
     tokens: new TokensJwt(opciones.jwtSecreto, opciones.jwtDuracionMinutos, reloj),
   };
@@ -144,6 +154,7 @@ export function crearDependencias(opciones: OpcionesComposicion): Dependencias {
       choferes,
       viajes,
       ubicaciones: new UbicacionRepositorioMemoria(choferes, viajes),
+      calificaciones: new CalificacionRepositorioMemoria(outbox),
       eventos,
       despachador,
       idempotencia: new IdempotenciaRepositorioMemoria(),
@@ -181,6 +192,7 @@ export function crearDependencias(opciones: OpcionesComposicion): Dependencias {
     ubicaciones:
       opciones.busquedaCercanos === 'ingenua' ? new UbicacionRepositorioPgIngenua(pool) : new UbicacionRepositorioPg(pool),
     idempotencia: new IdempotenciaRepositorioPg(pool),
+    calificaciones: new CalificacionRepositorioPg(pool),
     baseLista: async () => {
       try {
         return (await migracionesPendientes(pool)).length === 0;

@@ -5,6 +5,7 @@
 // Se guardan en la outbox en la misma transacción que el cambio (ADR-007): si
 // el cambio se confirma, el evento también; si se deshace, el evento no existe.
 
+import type { Calificacion } from './calificacion.js';
 import type { Punto } from './puertos/distancias.js';
 import type { Actor, EstadoViaje, Viaje } from './viaje.js';
 
@@ -33,7 +34,7 @@ export type DatosEvento =
       // La tarifa final va en el evento: el cobro (#27) la necesita.
       datos: { viajeId: string; pasajeroId: string; choferId: string; tarifaFinalCentavos: number };
     }
-  // Lo emite la calificación mutua (#25); acá solo queda declarado.
+  // Lo emite la calificación mutua (#25). Lo va a usar el promedio (#26).
   | {
       tipo: 'CalificacionRegistrada';
       datos: { viajeId: string; calificadorId: string; calificadoId: string; puntaje: number };
@@ -47,6 +48,19 @@ export type EventoNuevo = DatosEvento & { ocurridoEn: Date };
 // Un evento guardado. El id es único y estable: si el mismo evento se entrega
 // dos veces, los consumidores lo reconocen por el id y no lo repiten.
 export type Evento = EventoNuevo & { id: string };
+
+export function eventoDeCalificacion(calificacion: Calificacion): EventoNuevo {
+  return {
+    tipo: 'CalificacionRegistrada',
+    ocurridoEn: calificacion.creadaEn,
+    datos: {
+      viajeId: calificacion.viajeId,
+      calificadorId: calificacion.calificadorId,
+      calificadoId: calificacion.calificadoId,
+      puntaje: calificacion.puntaje,
+    },
+  };
+}
 
 export function eventoDeSolicitud(viaje: Viaje, fecha: Date): EventoNuevo {
   return {

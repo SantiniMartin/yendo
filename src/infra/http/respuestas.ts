@@ -1,3 +1,4 @@
+import type { Calificacion } from '../../dominio/calificacion.js';
 import type { Chofer } from '../../dominio/chofer.js';
 import type { Usuario } from '../../dominio/usuario.js';
 import { explicarDiferencia, type Estimacion } from '../../dominio/tarifa.js';
@@ -73,4 +74,15 @@ export function ubicacionPublica(ubicacion: UbicacionRegistrada) {
 // En metros enteros: los decimales no le dicen nada a nadie.
 export function choferCercanoPublico(cercano: ChoferCercano) {
   return { ...ubicacionPublica(cercano), distanciaMetros: Math.round(cercano.distanciaMetros) };
+}
+
+// Sin los ids de quién califica ni de quién es calificado: el que pidió ya
+// sabe quién es, y así la respuesta no sirve para armar quién calificó a quién.
+export function calificacionPublica(calificacion: Calificacion) {
+  return {
+    viajeId: calificacion.viajeId,
+    parte: calificacion.parte,
+    puntaje: calificacion.puntaje,
+    creadaEn: calificacion.creadaEn.toISOString(),
+  };
 }

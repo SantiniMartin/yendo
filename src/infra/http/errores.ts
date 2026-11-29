@@ -1,6 +1,12 @@
 import type { ErrorRequestHandler, RequestHandler, Response } from 'express';
 import { ZodError } from 'zod';
 import { ChoferNoEncontrado, CredencialesInvalidas } from '../../dominio/autenticacion.js';
+import {
+  CalificacionDuplicada,
+  FueraDeVentana,
+  PuntajeInvalido,
+  ViajeNoCalificable,
+} from '../../dominio/calificacion.js';
 import { ChoferNoDisponible, ChoferNoHabilitado } from '../../dominio/chofer.js';
 import { PatenteYaRegistrada } from '../../dominio/puertos/choferes.js';
 import { EmailYaRegistrado } from '../../dominio/puertos/usuarios.js';
@@ -59,6 +65,11 @@ export function manejarErrores(registro: Registro): ErrorRequestHandler {
     if (error instanceof ViajeNoDisponible) return responderError(res, 409, 'viaje_no_disponible', error.message);
     if (error instanceof ChoferNoDisponible) return responderError(res, 409, 'chofer_no_disponible', error.message);
     if (error instanceof TransicionInvalida) return responderError(res, 409, 'transicion_invalida', error.message);
+    // Calificaciones (#25): ya calificó, el viaje no se hizo o pasó el plazo.
+    if (error instanceof CalificacionDuplicada) return responderError(res, 409, 'calificacion_duplicada', error.message);
+    if (error instanceof ViajeNoCalificable) return responderError(res, 409, 'viaje_no_calificable', error.message);
+    if (error instanceof FueraDeVentana) return responderError(res, 409, 'fuera_de_ventana', error.message);
+    if (error instanceof PuntajeInvalido) return responderError(res, 400, 'puntaje_invalido', error.message);
     if (error instanceof ChoferNoHabilitado) return responderError(res, 403, 'chofer_no_habilitado', error.message);
     if (error instanceof MotivoObligatorio) return responderError(res, 400, 'motivo_obligatorio', error.message);
     if (error instanceof ViajeSinDistancia) return responderError(res, 400, 'viaje_sin_distancia', error.message);
