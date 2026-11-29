@@ -8,7 +8,13 @@ import type { ChoferRepositorio } from './puertos/choferes.js';
 import type { Punto } from './puertos/distancias.js';
 import type { Reloj } from './puertos/reloj.js';
 import type { UbicacionRepositorio } from './puertos/ubicaciones.js';
-import { ANTIGUEDAD_MAXIMA_UBICACION_MS, type ChoferCercano, type UbicacionRegistrada } from './ubicacion.js';
+import {
+  ANTIGUEDAD_MAXIMA_UBICACION_MS,
+  clasificarLote,
+  type ChoferCercano,
+  type UbicacionDelLote,
+  type UbicacionRegistrada,
+} from './ubicacion.js';
 
 export interface DependenciasUbicaciones {
   choferes: ChoferRepositorio;
@@ -28,14 +34,40 @@ export async function registrarUbicacion(
   choferId: string,
   punto: Punto,
 ): Promise<UbicacionRegistrada> {
-  const chofer = await deps.choferes.buscarPorUsuarioId(choferId);
-  if (!chofer) throw new ChoferNoEncontrado(choferId);
-  if (!chofer.habilitado) throw new ChoferNoHabilitado(choferId);
-  if (!chofer.disponible) throw new ChoferNoDisponible(choferId);
+  await exigirChoferActivo(deps, choferId);
 
   const registradaEn = deps.reloj.ahora();
   await deps.ubicaciones.registrar(choferId, punto, registradaEn);
   return { choferId, punto: { ...punto }, registradaEn };
+}
+
+async function exigirChoferActivo(deps: DependenciasUbicaciones, choferId: string): Promise<void> {
+  const chofer = await deps.choferes.buscarPorUsuarioId(choferId);
+  if (!chofer) throw new ChoferNoEncontrado(choferId);
+  if (!chofer.habilitado) throw new ChoferNoHabilitado(choferId);
+  if (!chofer.disponible) throw new ChoferNoDisponible(choferId);
+}
+
+// Las ubicaciones que el chofer juntó mientras estaba sin señal (ver
+// clasificarLote en ubicacion.ts). Se guardan en el orden en que se tomaron.
+//
+// Si la red falla y el teléfono reenvía el mismo lote, quedan puntos repetidos
+// en el historial: no cambian la distancia del recorrido, porque de un punto
+// a sí mismo hay 0 metros. La última posición la decide la hora más nueva,
+// como siempre (registrar() no deja que una vieja pise a una nueva).
+export async function registrarLoteDeUbicaciones(
+  deps: DependenciasUbicaciones,
+  choferId: string,
+  lote: UbicacionDelLote[],
+): Promise<{ recibidas: number; guardadas: number; descartadas: number }> {
+  await exigirChoferActivo(deps, choferId);
+
+  const { aGuardar, descartadas } = clasificarLote(lote, deps.reloj.ahora());
+  aGuardar.sort((a, b) => a.tomadaEn.getTime() - b.tomadaEn.getTime());
+  for (const ubicacion of aGuardar) {
+    await deps.ubicaciones.registrar(choferId, ubicacion.punto, ubicacion.tomadaEn);
+  }
+  return { recibidas: lote.length, guardadas: aGuardar.length, descartadas };
 }
 
 // Los choferes que podrían tomar un viaje que sale de `punto`. Los que no

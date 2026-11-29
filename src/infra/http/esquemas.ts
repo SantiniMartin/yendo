@@ -2,6 +2,7 @@ import { z } from 'zod';
 import {
   LIMITE_CERCANOS_MAXIMO,
   LIMITE_CERCANOS_POR_DEFECTO,
+  LOTE_MAXIMO,
   RADIO_MAXIMO_METROS,
   RADIO_POR_DEFECTO_METROS,
 } from '../../dominio/ubicacion.js';
@@ -78,6 +79,15 @@ export const esquemaPedidoDeViaje = z.strictObject({
 
 // La ubicación que manda el chofer. La fecha no viene en el pedido: la pone el servidor.
 export const esquemaUbicacion = punto;
+
+// Las ubicaciones que juntó el chofer sin señal, cada una con su hora en
+// formato ISO (por ejemplo "2026-11-29T15:00:00.000Z").
+export const esquemaLoteDeUbicaciones = z.strictObject({
+  ubicaciones: z
+    .array(z.strictObject({ ...punto.shape, tomadaEn: z.iso.datetime() }))
+    .min(1)
+    .max(LOTE_MAXIMO),
+});
 
 // GET /choferes/cercanos?lat=-34.6&lng=-58.38&radioMetros=3000&limite=10.
 // La consulta llega como texto: z.coerce lo convierte en número. Un parámetro

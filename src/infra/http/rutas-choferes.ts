@@ -10,13 +10,19 @@ import {
 } from '../../dominio/autorizacion.js';
 import {
   buscarChoferesCercanos,
+  registrarLoteDeUbicaciones,
   registrarUbicacion,
   type DependenciasUbicaciones,
 } from '../../dominio/operaciones-ubicacion.js';
 import { cambiarDisponibilidad, type DependenciasViajes } from '../../dominio/operaciones-viaje.js';
 import { autenticar, usuarioAutenticado } from './autenticacion.js';
 import { responderError } from './errores.js';
-import { esquemaBusquedaCercanos, esquemaDisponibilidad, esquemaUbicacion } from './esquemas.js';
+import {
+  esquemaBusquedaCercanos,
+  esquemaDisponibilidad,
+  esquemaLoteDeUbicaciones,
+  esquemaUbicacion,
+} from './esquemas.js';
 import { choferCercanoPublico, choferPublico, ubicacionPublica } from './respuestas.js';
 import { idDeRuta, sinConsulta } from './validacion.js';
 
@@ -96,6 +102,21 @@ export function rutasChoferes(
 
     const punto = esquemaUbicacion.parse(req.body);
     res.json(ubicacionPublica(await registrarUbicacion(deps, idDeRuta(req), punto)));
+  });
+
+  // Las ubicaciones que el chofer juntó mientras no tenía señal, todas juntas.
+  // Responde cuántas se guardaron y cuántas se descartaron por viejas.
+  rutas.post('/:id/ubicaciones', async (req, res) => {
+    const solicitante = usuarioAutenticado(res);
+    if (!puedeEnviarUbicacion(solicitante, idDeRuta(req))) {
+      return puedeVerChofer(solicitante, idDeRuta(req))
+        ? responderError(res, 403, 'sin_permiso', SIN_PERMISO)
+        : responderError(res, 404, 'no_encontrado', 'No encontrado');
+    }
+
+    const { ubicaciones } = esquemaLoteDeUbicaciones.parse(req.body);
+    const lote = ubicaciones.map(({ lat, lng, tomadaEn }) => ({ punto: { lat, lng }, tomadaEn: new Date(tomadaEn) }));
+    res.json(await registrarLoteDeUbicaciones(deps, idDeRuta(req), lote));
   });
 
   return rutas;
