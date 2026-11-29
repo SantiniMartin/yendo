@@ -1,5 +1,7 @@
 -- Idempotency-Key (#18): una fila por cada clave que mandó un usuario.
 --
+-- (La 0005 es la de ubicaciones, #19, y la 0006 la de eventos, #41.)
+--
 -- Guarda qué pedido era (huella), si todavía se está ejecutando o ya terminó,
 -- y la respuesta que se dio. Si la misma clave vuelve a llegar, se devuelve esa
 -- respuesta sin ejecutar nada de nuevo.
