@@ -1,5 +1,6 @@
-import { Router } from 'express';
+import { Router, type Request, type RequestHandler, type Response } from 'express';
 import type { DependenciasAutenticacion } from '../../dominio/autenticacion.js';
+import type { RespuestaGuardada } from '../../dominio/puertos/idempotencia.js';
 import { calificarViaje, type DependenciasCalificaciones } from '../../dominio/operaciones-calificacion.js';
 import {
   puedeAceptarViajes,
@@ -8,6 +9,7 @@ import {
   puedeConducirViajes,
   puedePedirViajes,
   puedeVerViaje,
+  type Solicitante,
 } from '../../dominio/autorizacion.js';
 import {
   aceptarViaje,
@@ -26,6 +28,13 @@ import { calificacionPublica, estimacionPublica, viajePublico } from './respuest
 import { idDeRuta, sinConsulta } from './validacion.js';
 
 const SIN_PERMISO = 'No tenés permiso para esta operación';
+
+// Corta con 403 si el rol no puede usar la ruta. Va antes de idempotente(),
+// así un pedido sin permiso no llega a reservar la clave.
+function soloSi(regla: (solicitante: Solicitante) => boolean): RequestHandler {
+  return (_req, res, next) =>
+    regla(usuarioAutenticado(res)) ? next() : responderError(res, 403, 'sin_permiso', SIN_PERMISO);
+}
 
 export function rutasViajes(
   deps: DependenciasAutenticacion & DependenciasViajes & DependenciasIdempotencia & DependenciasCalificaciones,
@@ -67,12 +76,19 @@ export function rutasViajes(
     res.json(viajePublico(viaje));
   });
 
-  rutas.post('/:id/aceptar', async (req, res) => {
-    const solicitante = usuarioAutenticado(res);
-    if (!puedeAceptarViajes(solicitante)) return responderError(res, 403, 'sin_permiso', SIN_PERMISO);
+  // Las rutas que cambian un viaje aceptan Idempotency-Key opcional, para los
+  // reintentos cuando se corta la conexión (ver idempotencia.ts).
+  const conClaveOpcional = (operacion: (req: Request, res: Response) => Promise<RespuestaGuardada>) =>
+    idempotente(deps, operacion, { obligatoria: false });
 
-    res.json(viajePublico(await aceptarViaje(deps, solicitante.id, idDeRuta(req))));
-  });
+  rutas.post(
+    '/:id/aceptar',
+    soloSi(puedeAceptarViajes),
+    conClaveOpcional(async (req, res) => ({
+      estado: 200,
+      cuerpo: viajePublico(await aceptarViaje(deps, usuarioAutenticado(res).id, idDeRuta(req))),
+    })),
+  );
 
   rutas.post('/:id/cancelar', async (req, res) => {
     const solicitante = usuarioAutenticado(res);
@@ -85,37 +101,46 @@ export function rutasViajes(
   // El chofer asignado lleva el viaje: sale a buscar al pasajero, lo sube y
   // lo deja (#27). Ninguna de las tres recibe datos: la hora y la tarifa
   // final las pone el servidor.
-  rutas.post('/:id/en-camino', async (req, res) => {
-    const solicitante = usuarioAutenticado(res);
-    if (!puedeConducirViajes(solicitante)) return responderError(res, 403, 'sin_permiso', SIN_PERMISO);
+  rutas.post(
+    '/:id/en-camino',
+    soloSi(puedeConducirViajes),
+    conClaveOpcional(async (req, res) => ({
+      estado: 200,
+      cuerpo: viajePublico(await avanzarViaje(deps, usuarioAutenticado(res).id, idDeRuta(req), 'chofer_en_camino')),
+    })),
+  );
 
-    res.json(viajePublico(await avanzarViaje(deps, solicitante.id, idDeRuta(req), 'chofer_en_camino')));
-  });
+  rutas.post(
+    '/:id/iniciar',
+    soloSi(puedeConducirViajes),
+    conClaveOpcional(async (req, res) => ({
+      estado: 200,
+      cuerpo: viajePublico(await avanzarViaje(deps, usuarioAutenticado(res).id, idDeRuta(req), 'en_curso')),
+    })),
+  );
 
-  rutas.post('/:id/iniciar', async (req, res) => {
-    const solicitante = usuarioAutenticado(res);
-    if (!puedeConducirViajes(solicitante)) return responderError(res, 403, 'sin_permiso', SIN_PERMISO);
-
-    res.json(viajePublico(await avanzarViaje(deps, solicitante.id, idDeRuta(req), 'en_curso')));
-  });
-
-  rutas.post('/:id/finalizar', async (req, res) => {
-    const solicitante = usuarioAutenticado(res);
-    if (!puedeConducirViajes(solicitante)) return responderError(res, 403, 'sin_permiso', SIN_PERMISO);
-
-    res.json(viajePublico(await finalizarViaje(deps, solicitante.id, idDeRuta(req))));
-  });
+  rutas.post(
+    '/:id/finalizar',
+    soloSi(puedeConducirViajes),
+    conClaveOpcional(async (req, res) => ({
+      estado: 200,
+      cuerpo: viajePublico(await finalizarViaje(deps, usuarioAutenticado(res).id, idDeRuta(req))),
+    })),
+  );
 
   // Pasajero o chofer del viaje califican al otro (variante F, #25). Una vez
   // por viaje y por parte: el segundo intento (o el doble click) da 409.
-  rutas.post('/:id/calificacion', async (req, res) => {
-    const solicitante = usuarioAutenticado(res);
-    if (!puedeCalificar(solicitante)) return responderError(res, 403, 'sin_permiso', SIN_PERMISO);
-
-    const { puntaje } = esquemaCalificacion.parse(req.body);
-    const calificacion = await calificarViaje(deps, solicitante.id, idDeRuta(req), puntaje);
-    res.status(201).json(calificacionPublica(calificacion));
-  });
+  // Con Idempotency-Key, el reintento después de un corte recibe el mismo 201;
+  // sin ella, el segundo envío da 409 (el doble click sigue frenado por la base).
+  rutas.post(
+    '/:id/calificacion',
+    soloSi(puedeCalificar),
+    conClaveOpcional(async (req, res) => {
+      const { puntaje } = esquemaCalificacion.parse(req.body);
+      const calificacion = await calificarViaje(deps, usuarioAutenticado(res).id, idDeRuta(req), puntaje);
+      return { estado: 201, cuerpo: calificacionPublica(calificacion) };
+    }),
+  );
 
   return rutas;
 }

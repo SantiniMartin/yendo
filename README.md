@@ -60,6 +60,7 @@ Todas las rutas, salvo registro, login, `/health` y `/ready`, piden `Authorizati
 | POST | `/choferes/:id/habilitar` | admin | Habilita a un chofer |
 | PUT | `/choferes/:id/disponibilidad` | El mismo chofer | `{ "disponible": true }` para empezar a recibir viajes |
 | PUT | `/choferes/:id/ubicacion` | El mismo chofer, habilitado y disponible | `{ "lat": -34.6037, "lng": -58.3816 }`. La fecha la pone el servidor |
+| POST | `/choferes/:id/ubicaciones` | El mismo chofer, habilitado y disponible | Las que juntó sin señal: `{ "ubicaciones": [{ "lat", "lng", "tomadaEn": "ISO" }] }`, hasta 100. Ver [Cortes de red](#cortes-de-red) |
 | GET | `/choferes/cercanos?lat=&lng=` | operador, admin | Choferes disponibles y libres cerca del punto, del más cercano al más lejano. Opcionales: `radioMetros` (3000, máximo 20000) y `limite` (10, máximo 50) |
 | POST | `/viajes/estimar` | pasajero | `{ "origen": {"lat", "lng"}, "destino": {...} }`. Cuánto costaría el viaje, sin pedirlo |
 | POST | `/viajes` | pasajero | Mismo cuerpo. Crea el viaje solicitado con su tarifa estimada (201). **Pide el encabezado `Idempotency-Key`** (ver [Idempotencia](#idempotencia)) |
@@ -274,7 +275,7 @@ Cuando a un viaje le pasa algo, se publica un evento para que otras partes reacc
 
 ## Idempotencia
 
-Las redes fallan: si el pasajero toca "pedir viaje" y no le llega la respuesta, reintenta, y el servidor no puede crear dos viajes por eso. Las operaciones que crean algo exigen el encabezado `Idempotency-Key`, con un valor único por intención (un UUID sirve). Hoy lo exige `POST /viajes`; el cobro (#27) y la calificación (#25) lo van a usar con el mismo mecanismo (`idempotente()` en `src/infra/http/idempotencia.ts`).
+Las redes fallan: si el pasajero toca "pedir viaje" y no le llega la respuesta, reintenta, y el servidor no puede crear dos viajes por eso. Las operaciones que crean algo exigen el encabezado `Idempotency-Key`, con un valor único por intención (un UUID sirve). La exige `POST /viajes`. En aceptar, en camino, iniciar, finalizar y calificar es **opcional**: si viene, un reintento recibe la misma respuesta; si no, la ruta funciona como siempre. Es el mismo mecanismo en todas (`idempotente()` en `src/infra/http/idempotencia.ts`).
 
 ```bash
 curl -X POST localhost:3000/viajes -H 'Content-Type: application/json' -H 'Authorization: Bearer <token>' \
@@ -296,6 +297,23 @@ curl -X POST localhost:3000/viajes -H 'Content-Type: application/json' -H 'Autho
 **Qué se compara.** La huella es un SHA-256 del método, la ruta y el cuerpo del pedido. Sirve para detectar que el cliente reutilizó la clave para otra cosa.
 
 **Limitación conocida.** Si el servidor se cae después de crear el viaje pero antes de guardar la respuesta, la clave queda "en proceso". Pasado `PLAZO_EN_PROCESO_MS` (60 segundos) se supone que quien la tenía murió y otro pedido la retoma, y ahí el viaje se crearía de nuevo. Para evitarlo del todo, el viaje y la clave tendrían que guardarse en la misma transacción. Tampoco hay todavía una política de limpieza de claves viejas.
+
+## Cortes de red
+
+La aplicación tiene que seguir funcionando si a un pasajero o a un chofer se le corta internet. Lo que hace el servidor:
+
+| Problema | Qué pasa |
+|---|---|
+| El pasajero pide un viaje, no ve la respuesta y reintenta | Con la misma `Idempotency-Key`, recibe el mismo viaje: no se crea otro |
+| El chofer acepta, no ve la respuesta y reintenta | Sin clave recibiría 409 "ya no se puede aceptar", aunque el viaje sea suyo. Con la misma clave recibe el mismo 200 |
+| Lo mismo al avanzar, finalizar o calificar | Con la clave, el reintento responde lo mismo y no repite el cambio. Sin clave, el estado del viaje igual lo frena (409) |
+| El chofer pasa por un túnel y no puede mandar su ubicación | El teléfono las guarda y al volver manda todas juntas con `POST /choferes/:id/ubicaciones`, cada una con su hora. Cuentan para la distancia de la tarifa final |
+| El teléfono reenvía el mismo lote | Quedan puntos repetidos en el historial, pero de un punto a sí mismo hay 0 metros: la distancia no cambia |
+| El reloj del teléfono está adelantado | La hora "del futuro" se cambia por la del servidor, así el chofer no aparece en las búsquedas más tiempo del debido |
+| Ubicaciones muy viejas | Las de hace más de 15 minutos se descartan. La respuesta dice cuántas se guardaron y cuántas no |
+| Se cae la base | `/ready` responde 503 y el servidor se recupera solo cuando vuelve (ver Base de datos) |
+
+Lo que falta: el seguimiento en tiempo real con reconexión (SSE con `Last-Event-ID`, #21) y que el frontend reintente con espera creciente y la misma clave (#43).
 
 ## Configuración
 

@@ -19,6 +19,12 @@ import { responderError } from './errores.js';
 //   }));
 //
 // Va después de autenticar(): la clave es de cada usuario.
+//
+// En POST /viajes la clave es obligatoria. En las demás rutas que cambian un
+// viaje (aceptar, en camino, iniciar, finalizar, calificar) es opcional: si el
+// cliente la manda, un reintento recibe la misma respuesta (por ejemplo, el
+// chofer que aceptó y no vio la respuesta recibe 200 y no un 409 "ya lo tomó
+// otro"). Si no la manda, la ruta funciona igual que siempre.
 
 export interface DependenciasIdempotencia {
   idempotencia: IdempotenciaRepositorio;
@@ -31,11 +37,17 @@ const CLAVE_VALIDA = /^[A-Za-z0-9._:-]{8,128}$/;
 export function idempotente(
   deps: DependenciasIdempotencia,
   operacion: (req: Request, res: Response) => Promise<RespuestaGuardada>,
+  opciones: { obligatoria: boolean } = { obligatoria: true },
 ): RequestHandler {
   return async (req, res) => {
     const clave = req.get('idempotency-key');
     if (clave === undefined) {
-      return responderError(res, 400, 'idempotency_key_requerida', 'Falta el encabezado Idempotency-Key');
+      if (opciones.obligatoria) {
+        return responderError(res, 400, 'idempotency_key_requerida', 'Falta el encabezado Idempotency-Key');
+      }
+      // Sin clave y opcional: se ejecuta una vez, sin guardar nada.
+      const respuesta = await operacion(req, res);
+      return res.status(respuesta.estado).json(respuesta.cuerpo);
     }
     if (!CLAVE_VALIDA.test(clave)) {
       return responderError(
