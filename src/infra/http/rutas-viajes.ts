@@ -3,13 +3,16 @@ import type { DependenciasAutenticacion } from '../../dominio/autenticacion.js';
 import {
   puedeAceptarViajes,
   puedeCancelarComoPasajero,
+  puedeConducirViajes,
   puedePedirViajes,
   puedeVerViaje,
 } from '../../dominio/autorizacion.js';
 import {
   aceptarViaje,
+  avanzarViaje,
   cancelarComoPasajero,
   estimarViaje,
+  finalizarViaje,
   solicitarViaje,
   type DependenciasViajes,
 } from '../../dominio/operaciones-viaje.js';
@@ -67,6 +70,30 @@ export function rutasViajes(deps: DependenciasAutenticacion & DependenciasViajes
 
     const { motivo } = esquemaCancelacion.parse(req.body);
     res.json(viajePublico(await cancelarComoPasajero(deps, solicitante.id, idDeRuta(req), motivo)));
+  });
+
+  // El chofer asignado lleva el viaje: sale a buscar al pasajero, lo sube y
+  // lo deja (#27). Ninguna de las tres recibe datos: la hora y la tarifa
+  // final las pone el servidor.
+  rutas.post('/:id/en-camino', async (req, res) => {
+    const solicitante = usuarioAutenticado(res);
+    if (!puedeConducirViajes(solicitante)) return responderError(res, 403, 'sin_permiso', SIN_PERMISO);
+
+    res.json(viajePublico(await avanzarViaje(deps, solicitante.id, idDeRuta(req), 'chofer_en_camino')));
+  });
+
+  rutas.post('/:id/iniciar', async (req, res) => {
+    const solicitante = usuarioAutenticado(res);
+    if (!puedeConducirViajes(solicitante)) return responderError(res, 403, 'sin_permiso', SIN_PERMISO);
+
+    res.json(viajePublico(await avanzarViaje(deps, solicitante.id, idDeRuta(req), 'en_curso')));
+  });
+
+  rutas.post('/:id/finalizar', async (req, res) => {
+    const solicitante = usuarioAutenticado(res);
+    if (!puedeConducirViajes(solicitante)) return responderError(res, 403, 'sin_permiso', SIN_PERMISO);
+
+    res.json(viajePublico(await finalizarViaje(deps, solicitante.id, idDeRuta(req))));
   });
 
   return rutas;

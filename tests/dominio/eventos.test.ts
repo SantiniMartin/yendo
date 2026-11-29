@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { eventoDeCambio, eventoDeSolicitud } from '../../src/dominio/eventos.js';
-import { asignarChofer, cambiarEstado, crearViaje, type Viaje } from '../../src/dominio/viaje.js';
+import { asignarChofer, cambiarEstado, crearViaje, finalizarConTarifa, type Viaje } from '../../src/dominio/viaje.js';
 import { ESTIMACION_DE_PRUEBA } from '../ayudantes/viajes.js';
 
 // Qué evento corresponde a cada cosa que le pasa a un viaje (#41). Corre sin base.
@@ -54,13 +54,14 @@ describe('eventoDeCambio', () => {
     });
   });
 
-  it('al terminar: ViajeFinalizado', () => {
-    const finalizado = cambiarEstado(enCurso(), { hacia: 'finalizado', actor: 'chofer', fecha: DESPUES });
+  it('al terminar: ViajeFinalizado, con la tarifa final para el cobro', () => {
+    const tarifaFinal = { metros: 4000, segundos: 600, tarifaCentavos: 300_000 };
+    const finalizado = finalizarConTarifa(enCurso(), tarifaFinal, DESPUES);
 
     expect(eventoDeCambio(finalizado)).toEqual({
       tipo: 'ViajeFinalizado',
       ocurridoEn: DESPUES,
-      datos: { viajeId: 'v1', pasajeroId: 'p1', choferId: 'c1' },
+      datos: { viajeId: 'v1', pasajeroId: 'p1', choferId: 'c1', tarifaFinalCentavos: 300_000 },
     });
   });
 

@@ -69,6 +69,61 @@ export function estimarViaje(trayecto: Trayecto, parametros: ParametrosTarifa): 
   };
 }
 
+// La tarifa final (#27): la misma calcularTarifa() que la estimación, con la
+// distancia y el tiempo reales del recorrido. No aplica la distancia máxima:
+// ese límite sirve para no aceptar un pedido, pero un viaje que ya se hizo se
+// cobra igual aunque el chofer haya dado una vuelta más larga.
+export function calcularTarifaFinal(recorrido: Trayecto, parametros: ParametrosTarifa): Estimacion {
+  const sinMaximo = { ...parametros, distanciaMaximaMetros: Infinity };
+  return {
+    metros: recorrido.metros,
+    segundos: recorrido.segundos,
+    tarifaCentavos: calcularTarifa(recorrido, sinMaximo),
+  };
+}
+
+// Cuánto cambió la tarifa final respecto de la estimada, y por qué. Las
+// diferencias son "final menos estimada": positivas si costó más.
+export interface DiferenciaDeTarifa {
+  centavos: number;
+  metros: number;
+  segundos: number;
+  // Para mostrarle al pasajero, por ejemplo: "Costó $350,00 más que la
+  // estimación: el recorrido fue 1,0 km más largo."
+  explicacion: string;
+}
+
+export function explicarDiferencia(estimada: Estimacion, final: Estimacion): DiferenciaDeTarifa {
+  const centavos = final.tarifaCentavos - estimada.tarifaCentavos;
+  const metros = final.metros - estimada.metros;
+  const segundos = final.segundos - estimada.segundos;
+
+  if (centavos === 0) return { centavos, metros, segundos, explicacion: 'Costó lo mismo que la estimación.' };
+
+  // Las causas: solo las que se notan (al menos 100 m o un minuto).
+  const causas: string[] = [];
+  if (Math.abs(metros) >= 100) {
+    causas.push(`el recorrido fue ${kilometros(Math.abs(metros))} km ${metros > 0 ? 'más largo' : 'más corto'}`);
+  }
+  const minutos = Math.round(Math.abs(segundos) / 60);
+  if (minutos >= 1) causas.push(`duró ${minutos} min ${segundos > 0 ? 'más' : 'menos'}`);
+
+  const resumen = `Costó ${pesos(Math.abs(centavos))} ${centavos > 0 ? 'más' : 'menos'} que la estimación`;
+  const explicacion = causas.length === 0 ? `${resumen}.` : `${resumen}: ${causas.join(' y ')}.`;
+  return { centavos, metros, segundos, explicacion };
+}
+
+// 35000 centavos → "$350,00". Sin separador de miles, para no depender del
+// idioma configurado en la máquina.
+function pesos(centavos: number): string {
+  return `$${(centavos / 100).toFixed(2).replace('.', ',')}`;
+}
+
+// 1250 metros → "1,3".
+function kilometros(metros: number): string {
+  return (metros / 1000).toFixed(1).replace('.', ',');
+}
+
 export class ViajeDemasiadoLargo extends Error {
   metros: number;
   maximoMetros: number;

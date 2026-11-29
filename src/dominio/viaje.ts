@@ -31,8 +31,8 @@ export interface CambioDeEstado {
   motivo: string | null;
 }
 
-// La tarifa final se suma en #27: por ahora el viaje tiene la estimación que
-// se calculó al pedirlo (src/dominio/tarifa.ts).
+// El viaje tiene la estimación que se calculó al pedirlo y, cuando termina,
+// la tarifa final con la distancia y el tiempo reales (src/dominio/tarifa.ts).
 export interface Viaje {
   id: string;
   pasajeroId: string;
@@ -41,6 +41,9 @@ export interface Viaje {
   origen: Punto;
   destino: Punto;
   estimacion: Estimacion;
+  // null hasta que se finaliza (#27). Tiene la misma forma que la estimación,
+  // así se comparan campo por campo (explicarDiferencia en tarifa.ts).
+  tarifaFinal: Estimacion | null;
   estado: EstadoViaje;
   historial: CambioDeEstado[];
 }
@@ -120,7 +123,7 @@ export function puedeCambiar(desde: EstadoViaje, hacia: EstadoViaje, actor: Acto
 
 // Un viaje recién pedido: arranca en 'solicitado', sin chofer y sin historial.
 export function crearViaje(datos: DatosViajeNuevo): Viaje {
-  return { ...datos, choferId: null, estado: 'solicitado', historial: [] };
+  return { ...datos, choferId: null, tarifaFinal: null, estado: 'solicitado', historial: [] };
 }
 
 export interface PedidoDeCambio {
@@ -176,6 +179,19 @@ export function asignarChofer(viaje: Viaje, chofer: ChoferQueAcepta, fecha: Date
 
   const asignado = cambiarEstado(viaje, { hacia: 'asignado', actor: 'chofer', fecha });
   return { ...asignado, choferId: chofer.id };
+}
+
+// Cuándo arrancó el recorrido: la fecha en que el viaje pasó a en_curso, o
+// null si todavía no arrancó. De ahí se mide el tiempo real (#27).
+export function inicioDelRecorrido(viaje: Viaje): Date | null {
+  return viaje.historial.find((cambio) => cambio.hacia === 'en_curso')?.fecha ?? null;
+}
+
+// Finaliza el viaje y le deja la tarifa final. La valida la misma tabla de
+// transiciones: solo el chofer, y solo desde en_curso.
+export function finalizarConTarifa(viaje: Viaje, tarifaFinal: Estimacion, fecha: Date): Viaje {
+  const finalizado = cambiarEstado(viaje, { hacia: 'finalizado', actor: 'chofer', fecha });
+  return { ...finalizado, tarifaFinal: { ...tarifaFinal } };
 }
 
 // El viaje ya no se puede aceptar: lo tomó otro chofer o se canceló. Es la

@@ -51,6 +51,20 @@ export class UbicacionRepositorioMemoria implements UbicacionRepositorio {
       .sort((a, b) => a.distanciaMetros - b.distanciaMetros || (a.choferId < b.choferId ? -1 : 1))
       .slice(0, criterio.limite);
   }
+
+  // Suma los tramos entre ubicaciones consecutivas, en el orden en que se
+  // registraron. Es la misma cuenta que hace ST_Length en PostgreSQL.
+  async metrosRecorridos(choferId: string, desde: Date, hasta: Date): Promise<number | null> {
+    const puntos = this.historial
+      .filter((u) => u.choferId === choferId && u.registradaEn >= desde && u.registradaEn <= hasta)
+      .sort((a, b) => a.registradaEn.getTime() - b.registradaEn.getTime())
+      .map((u) => u.punto);
+    if (puntos.length < 2) return null;
+
+    let metros = 0;
+    for (let i = 1; i < puntos.length; i++) metros += metrosEnLineaRecta(puntos[i - 1]!, puntos[i]!);
+    return metros;
+  }
 }
 
 function copiar(ubicacion: UbicacionRegistrada): UbicacionRegistrada {

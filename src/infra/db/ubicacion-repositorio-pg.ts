@@ -73,6 +73,23 @@ export class UbicacionRepositorioPg implements UbicacionRepositorio {
     );
     return rows.map((fila) => ({ ...aUbicacion(fila), distanciaMetros: fila.distancia_metros }));
   }
+
+  // PostGIS arma una línea con las ubicaciones del tramo, en orden, y mide su
+  // largo en metros (ST_Length sobre geography mide sobre la Tierra). Usa el
+  // índice ubicaciones_por_chofer (chofer_id, registrada_en).
+  async metrosRecorridos(choferId: string, desde: Date, hasta: Date): Promise<number | null> {
+    if (!esUuid(choferId)) return null;
+
+    const { rows } = await this.pool.query<{ puntos: number; metros: number | null }>(
+      `SELECT count(*)::int AS puntos,
+              ST_Length(ST_MakeLine(punto::geometry ORDER BY registrada_en, id)::geography) AS metros
+       FROM ubicaciones
+       WHERE chofer_id = $1 AND registrada_en BETWEEN $2 AND $3`,
+      [choferId, desde, hasta],
+    );
+    const fila = rows[0]!;
+    return fila.puntos < 2 || fila.metros === null ? null : fila.metros;
+  }
 }
 
 export function aUbicacion(fila: FilaUbicacion): UbicacionRegistrada {

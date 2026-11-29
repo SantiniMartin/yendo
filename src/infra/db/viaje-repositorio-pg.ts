@@ -3,14 +3,17 @@ import { ChoferNoDisponible, ChoferNoHabilitado } from '../../dominio/chofer.js'
 import { eventoDeCambio, eventoDeSolicitud } from '../../dominio/eventos.js';
 import {
   AsignarSinAceptar,
+  FinalizarSinTarifa,
   ViajeNoEncontrado,
   type NuevoViaje,
   type ViajeRepositorio,
 } from '../../dominio/puertos/viajes.js';
+import type { Estimacion } from '../../dominio/tarifa.js';
 import {
   asignarChofer,
   cambiarEstado,
   ESTADOS_ACTIVOS,
+  finalizarConTarifa,
   type Actor,
   type CambioDeEstado,
   type EstadoViaje,
@@ -33,6 +36,10 @@ interface FilaViaje {
   distancia_estimada_metros: number;
   duracion_estimada_segundos: number;
   tarifa_estimada_centavos: number;
+  // Las tres son null hasta que el viaje se finaliza (#27).
+  distancia_real_metros: number | null;
+  duracion_real_segundos: number | null;
+  tarifa_final_centavos: number | null;
 }
 
 interface FilaCambio {
@@ -47,7 +54,8 @@ interface FilaCambio {
 const COLUMNAS = `id, pasajero_id, chofer_id, estado,
   ST_Y(origen::geometry) AS origen_lat, ST_X(origen::geometry) AS origen_lng,
   ST_Y(destino::geometry) AS destino_lat, ST_X(destino::geometry) AS destino_lng,
-  distancia_estimada_metros, duracion_estimada_segundos, tarifa_estimada_centavos`;
+  distancia_estimada_metros, duracion_estimada_segundos, tarifa_estimada_centavos,
+  distancia_real_metros, duracion_real_segundos, tarifa_final_centavos`;
 
 type Conexion = Pool | PoolClient;
 
@@ -143,6 +151,7 @@ export class ViajeRepositorioPg implements ViajeRepositorio {
 
   async cambiarEstado(viajeId: string, pedido: PedidoDeCambio): Promise<Viaje> {
     if (pedido.hacia === 'asignado') throw new AsignarSinAceptar();
+    if (pedido.hacia === 'finalizado') throw new FinalizarSinTarifa();
     if (!esUuid(viajeId)) throw new ViajeNoEncontrado(viajeId);
 
     return enTransaccion(this.pool, async (cliente) => {
@@ -154,6 +163,23 @@ export class ViajeRepositorioPg implements ViajeRepositorio {
       const cambiado = cambiarEstado(viaje, pedido);
       await guardarCambio(cliente, cambiado);
       return cambiado;
+    });
+  }
+
+  // Igual que cambiarEstado, con el viaje bloqueado: si dos pedidos de
+  // finalizar llegan a la vez, el segundo espera, lo lee ya finalizado y la
+  // tabla de transiciones lo rechaza. La tarifa final se guarda en el mismo
+  // UPDATE que el estado, así no puede quedar uno sin el otro.
+  async finalizar(viajeId: string, tarifaFinal: Estimacion, fecha: Date): Promise<Viaje> {
+    if (!esUuid(viajeId)) throw new ViajeNoEncontrado(viajeId);
+
+    return enTransaccion(this.pool, async (cliente) => {
+      const viaje = await leerViaje(cliente, viajeId, true);
+      if (!viaje) throw new ViajeNoEncontrado(viajeId);
+
+      const finalizado = finalizarConTarifa(viaje, tarifaFinal, fecha);
+      await guardarCambio(cliente, finalizado);
+      return finalizado;
     });
   }
 }
@@ -177,11 +203,19 @@ async function leerViaje(conexion: Conexion, id: string, bloquear: boolean): Pro
 // transacción (#41).
 async function guardarCambio(cliente: PoolClient, viaje: Viaje): Promise<void> {
   const cambio = viaje.historial.at(-1)!;
-  await cliente.query('UPDATE viajes SET estado = $2, chofer_id = $3 WHERE id = $1', [
-    viaje.id,
-    viaje.estado,
-    viaje.choferId,
-  ]);
+  await cliente.query(
+    `UPDATE viajes SET estado = $2, chofer_id = $3,
+       distancia_real_metros = $4, duracion_real_segundos = $5, tarifa_final_centavos = $6
+     WHERE id = $1`,
+    [
+      viaje.id,
+      viaje.estado,
+      viaje.choferId,
+      viaje.tarifaFinal?.metros ?? null,
+      viaje.tarifaFinal?.segundos ?? null,
+      viaje.tarifaFinal?.tarifaCentavos ?? null,
+    ],
+  );
   await cliente.query(
     `INSERT INTO viaje_cambios (viaje_id, desde, hacia, actor, fecha, motivo)
      VALUES ($1, $2, $3, $4, $5, $6)`,
@@ -203,6 +237,14 @@ function aViaje(fila: FilaViaje, historial: FilaCambio[]): Viaje {
       segundos: fila.duracion_estimada_segundos,
       tarifaCentavos: fila.tarifa_estimada_centavos,
     },
+    tarifaFinal:
+      fila.tarifa_final_centavos === null
+        ? null
+        : {
+            metros: fila.distancia_real_metros!,
+            segundos: fila.duracion_real_segundos!,
+            tarifaCentavos: fila.tarifa_final_centavos,
+          },
     estado: fila.estado,
     historial: historial.map(
       (c): CambioDeEstado => ({ desde: c.desde, hacia: c.hacia, actor: c.actor, fecha: c.fecha, motivo: c.motivo }),

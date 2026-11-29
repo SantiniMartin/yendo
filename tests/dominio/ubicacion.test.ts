@@ -27,6 +27,7 @@ describe('buscarChoferesCercanos', () => {
     const ubicaciones: UbicacionRepositorio = {
       registrar: async () => {},
       ultima: async () => null,
+      metrosRecorridos: async () => null,
       buscarCercanos: async (criterio) => {
         pedido = criterio;
         return [];

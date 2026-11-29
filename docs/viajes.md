@@ -42,6 +42,9 @@ La estimación de la tarifa la agregó #15 (`0004_tarifa.sql`), más abajo. Las 
 | GET | `/viajes/:id` | Su pasajero, su chofer, operador, admin | Datos del viaje con su historial. Ajeno: 404 |
 | POST | `/viajes/:id/aceptar` | chofer habilitado y disponible | Asigna el viaje. Si otro ganó: 409 `viaje_no_disponible` |
 | POST | `/viajes/:id/cancelar` | El pasajero del viaje | `{ "motivo": "..." }`. Cancela solicitado, asignado o en camino |
+| POST | `/viajes/:id/en-camino` | El chofer del viaje | Sale a buscar al pasajero (`chofer_en_camino`) |
+| POST | `/viajes/:id/iniciar` | El chofer del viaje | El pasajero subió (`en_curso`): desde acá se mide el tiempo real |
+| POST | `/viajes/:id/finalizar` | El chofer del viaje | Termina el viaje y devuelve `tarifaFinal` con la diferencia explicada. Fuera de orden: 409 `transicion_invalida` |
 | PUT | `/choferes/:id/disponibilidad` | El propio chofer | `{ "disponible": true }` |
 
 El seed crea un viaje solicitado de `pasajero@yendo.test` (id `6f1c2a54-8d3e-4b7a-9c10-2e5f7a8b9c01`), así se puede probar la aceptación con `chofer@yendo.test` antes de que exista `POST /viajes`. Correr el seed de nuevo no lo vuelve a `solicitado`: para eso hay que borrar la base (`docker compose down -v`, ver el README).
@@ -70,10 +73,19 @@ El viaje guarda la distancia, el tiempo y la tarifa **estimados**. Al finalizar 
 - Hoy la distancia es en línea recta (`DistanciasLineaRecta`). Si se suma un servicio de mapas, va como otro adaptador del puerto `Distancias`; la tarifa no cambia.
 - Idempotency-Key en `POST /viajes` llega con #18: hoy, si el pasajero reintenta, crea dos viajes.
 
+## Llevar el viaje hasta el final (#27)
+
+- **Pasos del chofer:** `en-camino` → `iniciar` → `finalizar`. Los valida la misma tabla de transiciones; fuera de orden, 409. Solo el chofer asignado: otro recibe 404 (`viajeDelChofer` en `operaciones-viaje.ts`).
+- **`finalizarViaje()`** (caso de uso) mide el tiempo desde `inicioDelRecorrido(viaje)` hasta el reloj, pide a `UbicacionRepositorio.metrosRecorridos()` la distancia y llama a `calcularTarifaFinal()`, que usa `calcularTarifa()` (invariante 7).
+- **`ViajeRepositorio.finalizar()`** bloquea el viaje como `cambiarEstado()`: dos finalizaciones a la vez dejan un solo `finalizado` en el historial y la segunda recibe 409.
+- **Base (`0008_tarifa_final.sql`):** `distancia_real_metros`, `duracion_real_segundos` y `tarifa_final_centavos`, null hasta finalizar. Un CHECK exige que vayan las tres juntas y solo en un viaje finalizado.
+- **`explicarDiferencia()`** (`tarifa.ts`) arma el texto que ve el pasajero. Solo nombra las diferencias que se notan (100 m o un minuto).
+
 ## Reglas para no romper la aceptación
 
 - **Ningún cambio de estado por fuera del repositorio.** Nada de `UPDATE viajes SET estado = ...` en otro lado: `cambiarEstado()` bloquea el viaje y deja el historial.
 - **Asignar un chofer solo con `aceptar()`.** `cambiarEstado()` con `hacia: 'asignado'` lanza `AsignarSinAceptar`.
+- **Finalizar solo con `finalizar()`.** `cambiarEstado()` con `hacia: 'finalizado'` lanza `FinalizarSinTarifa`: un viaje finalizado siempre tiene tarifa final, y se guardan en el mismo `UPDATE`.
 - **Orden de bloqueo: viaje y después chofer.** Si una operación nueva necesita los dos (por ejemplo, ofertas en #20), los bloquea en ese orden.
 - **No guardar "ocupado" en el chofer.** Se deduce de tener un viaje en `ESTADOS_ACTIVOS`.
 - **Toda consulta dentro de `enTransaccion` usa el `cliente` que recibe**, no el `pool`.
@@ -81,6 +93,6 @@ El viaje guarda la distancia, el tiempo y la tarifa **estimados**. Al finalizar 
 ## Qué quedó pendiente
 
 - La cancelación del chofer y la del operador, que elige a pedido de quién (decisión del 05/11).
-- Las transiciones `chofer_en_camino`, `en_curso` y `finalizado` por HTTP: el repositorio ya las soporta con `cambiarEstado()`, y la tarifa final va en #27.
+- El cobro simulado al finalizar (#27): el evento `ViajeFinalizado` ya lleva `tarifaFinalCentavos` para eso.
 - Ofertas (#20): hoy cualquier chofer habilitado puede aceptar cualquier viaje solicitado si conoce el id. Con las ofertas, solo el chofer al que se le ofreció.
 - Idempotency-Key en la aceptación (#18): hoy, si el chofer reintenta y ya ganó, recibe 409 aunque el viaje sea suyo.

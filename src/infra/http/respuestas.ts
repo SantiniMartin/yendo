@@ -1,6 +1,6 @@
 import type { Chofer } from '../../dominio/chofer.js';
 import type { Usuario } from '../../dominio/usuario.js';
-import type { Estimacion } from '../../dominio/tarifa.js';
+import { explicarDiferencia, type Estimacion } from '../../dominio/tarifa.js';
 import type { ChoferCercano, UbicacionRegistrada } from '../../dominio/ubicacion.js';
 import type { Viaje } from '../../dominio/viaje.js';
 
@@ -45,6 +45,12 @@ export function viajePublico(viaje: Viaje) {
     origen: { ...viaje.origen },
     destino: { ...viaje.destino },
     estimacion: estimacionPublica(viaje.estimacion),
+    // null hasta que el viaje se finaliza. La diferencia con la estimación va
+    // explicada, así el pasajero entiende por qué pagó otra cosa (#27).
+    tarifaFinal: viaje.tarifaFinal && {
+      ...estimacionPublica(viaje.tarifaFinal),
+      diferencia: explicarDiferencia(viaje.estimacion, viaje.tarifaFinal),
+    },
     historial: viaje.historial.map((cambio) => ({
       desde: cambio.desde,
       hacia: cambio.hacia,

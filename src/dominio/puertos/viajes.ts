@@ -25,10 +25,14 @@ export interface ViajeRepositorio {
   // Bloquea siempre primero el viaje y después el chofer. Lanza
   // ViajeNoEncontrado, ViajeNoDisponible, ChoferNoHabilitado o ChoferNoDisponible.
   aceptar(viajeId: string, choferId: string, fecha: Date): Promise<Viaje>;
-  // Cualquier otro cambio de estado (cancelar, en camino, en curso,
-  // finalizar), validado con cambiarEstado(). Para asignar un chofer se usa
-  // aceptar(). Lanza ViajeNoEncontrado, TransicionInvalida o MotivoObligatorio.
+  // Cualquier otro cambio de estado (cancelar, en camino, en curso),
+  // validado con cambiarEstado(). Para asignar un chofer se usa aceptar() y
+  // para finalizar, finalizar(). Lanza ViajeNoEncontrado, TransicionInvalida
+  // o MotivoObligatorio.
   cambiarEstado(viajeId: string, pedido: PedidoDeCambio): Promise<Viaje>;
+  // Finaliza el viaje con finalizarConTarifa() y guarda la tarifa final en el
+  // mismo cambio (#27). Lanza ViajeNoEncontrado o TransicionInvalida.
+  finalizar(viajeId: string, tarifaFinal: Estimacion, fecha: Date): Promise<Viaje>;
 }
 
 export class ViajeNoEncontrado extends Error {
@@ -44,5 +48,14 @@ export class AsignarSinAceptar extends Error {
   constructor() {
     super('Para asignar un chofer se usa aceptar(), no cambiarEstado()');
     this.name = 'AsignarSinAceptar';
+  }
+}
+
+// También un error de programación: finalizar con cambiarEstado() dejaría un
+// viaje terminado sin tarifa final.
+export class FinalizarSinTarifa extends Error {
+  constructor() {
+    super('Para finalizar un viaje se usa finalizar(), no cambiarEstado()');
+    this.name = 'FinalizarSinTarifa';
   }
 }
