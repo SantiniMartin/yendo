@@ -2,6 +2,7 @@ import pg from 'pg';
 import { afterAll, beforeAll } from 'vitest';
 import { ChoferRepositorioPg } from '../../src/infra/db/chofer-repositorio-pg.js';
 import { DeduplicadorPg } from '../../src/infra/db/deduplicador-pg.js';
+import { IdempotenciaRepositorioPg } from '../../src/infra/db/idempotencia-repositorio-pg.js';
 import { migrar } from '../../src/infra/db/migrar.js';
 import { OutboxPg } from '../../src/infra/db/outbox-pg.js';
 import { UbicacionRepositorioPgIngenua } from '../../src/infra/db/ubicacion-repositorio-pg-ingenua.js';
@@ -12,6 +13,7 @@ import { probarContratoChoferRepositorio } from '../contratos/chofer-repositorio
 import { probarContratoDeduplicador } from '../contratos/deduplicador.js';
 import { probarContratoOutbox } from '../contratos/outbox.js';
 import { probarContratoUbicacionRepositorio } from '../contratos/ubicacion-repositorio.js';
+import { probarContratoIdempotenciaRepositorio } from '../contratos/idempotencia-repositorio.js';
 import { probarContratoUsuarioRepositorio } from '../contratos/usuario-repositorio.js';
 import { probarContratoViajeRepositorio } from '../contratos/viaje-repositorio.js';
 
@@ -93,4 +95,9 @@ probarContratoOutbox('PostgreSQL', async () => {
 probarContratoDeduplicador('PostgreSQL', async () => {
   await vaciar();
   return new DeduplicadorPg(pool);
+});
+
+probarContratoIdempotenciaRepositorio('PostgreSQL', async () => {
+  await vaciar();
+  return { idempotencia: new IdempotenciaRepositorioPg(pool), usuarios: new UsuarioRepositorioPg(pool) };
 });

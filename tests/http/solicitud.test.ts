@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { describe, expect, it } from 'vitest';
 import { PARAMETROS_TARIFA_POR_DEFECTO } from '../../src/dominio/tarifa.js';
@@ -11,7 +12,11 @@ describe('POST /viajes (pedir un viaje)', () => {
     const contexto = appDePrueba();
     const pasajero = await contexto.crearUsuario('pasajero');
     const pedir = (cuerpo: unknown, sesion: Sesion = pasajero) =>
-      request(contexto.app).post('/viajes').set('Authorization', `Bearer ${sesion.token}`).send(cuerpo as object);
+      request(contexto.app)
+        .post('/viajes')
+        .set('Authorization', `Bearer ${sesion.token}`)
+        .set('Idempotency-Key', randomUUID())
+        .send(cuerpo as object);
     const estimar = (cuerpo: unknown, sesion: Sesion = pasajero) =>
       request(contexto.app).post('/viajes/estimar').set('Authorization', `Bearer ${sesion.token}`).send(cuerpo as object);
     return { ...contexto, pasajero, pedir, estimar };
@@ -77,7 +82,7 @@ describe('POST /viajes (pedir un viaje)', () => {
   it('sin token responde 401', async () => {
     const { app } = await conPasajero();
 
-    const respuesta = await request(app).post('/viajes').send(PEDIDO);
+    const respuesta = await request(app).post('/viajes').set('Idempotency-Key', randomUUID()).send(PEDIDO);
 
     expect(respuesta.status).toBe(401);
   });
@@ -132,7 +137,11 @@ describe('POST /viajes/estimar', () => {
     const autorizacion = `Bearer ${pasajero.token}`;
 
     const estimada = await request(contexto.app).post('/viajes/estimar').set('Authorization', autorizacion).send(PEDIDO);
-    const pedido = await request(contexto.app).post('/viajes').set('Authorization', autorizacion).send(PEDIDO);
+    const pedido = await request(contexto.app)
+      .post('/viajes')
+      .set('Authorization', autorizacion)
+      .set('Idempotency-Key', randomUUID())
+      .send(PEDIDO);
 
     expect(estimada.status).toBe(200);
     expect(estimada.body).toEqual(pedido.body.estimacion);

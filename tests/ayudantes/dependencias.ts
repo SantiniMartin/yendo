@@ -4,6 +4,7 @@ import { DistanciasLineaRecta } from '../../src/infra/externos/distancias-linea-
 import { ChoferRepositorioMemoria } from '../../src/infra/memoria/chofer-repositorio-memoria.js';
 import { ContrasenasFalsas } from '../../src/infra/memoria/contrasenas-falsas.js';
 import { DeduplicadorMemoria } from '../../src/infra/memoria/deduplicador-memoria.js';
+import { IdempotenciaRepositorioMemoria } from '../../src/infra/memoria/idempotencia-repositorio-memoria.js';
 import { NotificadorMemoria } from '../../src/infra/memoria/notificador-memoria.js';
 import { OutboxMemoria } from '../../src/infra/memoria/outbox-memoria.js';
 import { PagosSimulados } from '../../src/infra/memoria/pagos-simulados.js';
@@ -43,6 +44,7 @@ export function dependenciasDePrueba(): Dependencias & {
     ubicaciones: new UbicacionRepositorioMemoria(choferes, viajes),
     outbox,
     ...armarEventos({ outbox, deduplicador: new DeduplicadorMemoria(), notificador, reloj, registro }),
+    idempotencia: new IdempotenciaRepositorioMemoria(),
     contrasenas: new ContrasenasFalsas(),
     tokens: new TokensJwt(SECRETO_TESTS, DURACION_TOKEN_MINUTOS, reloj),
     notificador,
