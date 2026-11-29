@@ -102,12 +102,17 @@ describe('eventoDeCambio', () => {
     });
   });
 
-  it('en camino, en curso y sin choferes todavía no tienen evento', () => {
+  it('en camino y en curso: ChoferEnCamino y ViajeIniciado (#21)', () => {
     const enCamino = cambiarEstado(asignado(), { hacia: 'chofer_en_camino', actor: 'chofer', fecha: FECHA });
+    const datos = { viajeId: 'v1', pasajeroId: 'p1', choferId: 'c1' };
+
+    expect(eventoDeCambio(enCamino)).toEqual({ tipo: 'ChoferEnCamino', ocurridoEn: FECHA, datos });
+    expect(eventoDeCambio(enCurso())).toEqual({ tipo: 'ViajeIniciado', ocurridoEn: FECHA, datos });
+  });
+
+  it('sin choferes todavía no tiene evento', () => {
     const sinChoferes = cambiarEstado(solicitado(), { hacia: 'sin_choferes_disponibles', actor: 'sistema', fecha: FECHA });
 
-    expect(eventoDeCambio(enCamino)).toBeNull();
-    expect(eventoDeCambio(enCurso())).toBeNull();
     expect(eventoDeCambio(sinChoferes)).toBeNull();
   });
 });

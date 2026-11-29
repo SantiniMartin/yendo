@@ -39,6 +39,7 @@ import { RelojSistema } from './infra/reloj-sistema.js';
 import { crearRegistro, type NivelDeLog, type Registro } from './infra/registro.js';
 import { ContrasenasArgon2 } from './infra/seguridad/contrasenas-argon2.js';
 import { TokensJwt } from './infra/seguridad/tokens-jwt.js';
+import { SeguimientoViajes } from './infra/tiempo-real/seguimiento.js';
 
 // El único archivo que crea adaptadores concretos. El resto del código
 // recibe estas dependencias ya armadas y solo conoce los puertos.
@@ -62,6 +63,11 @@ export interface Dependencias extends DependenciasAutenticacion {
   // proceso que los entrega. servidor.ts lo arranca y cerrar() lo frena.
   eventos: PublicadorEventosMemoria;
   despachador: DespachadorOutbox;
+  // Dónde se leen los eventos de un viaje al reconectarse el seguimiento (#21).
+  outbox: Outbox;
+  // Quién sigue cada viaje en tiempo real (#21). cerrar() y el apagado ordenado
+  // cierran sus conexiones.
+  seguimiento: SeguimientoViajes;
   // Escribe los logs en JSON. Va en las dependencias para que los tests
   // puedan leer lo que se escribió.
   registro: Registro;
@@ -109,12 +115,16 @@ export function armarEventos(partes: {
   notificador: Notificador;
   reloj: Reloj;
   registro: Registro;
-}): { eventos: PublicadorEventosMemoria; despachador: DespachadorOutbox } {
+}): { eventos: PublicadorEventosMemoria; despachador: DespachadorOutbox; outbox: Outbox; seguimiento: SeguimientoViajes } {
   const eventos = new PublicadorEventosMemoria();
   // Cada consumidor con su nombre: el deduplicador recuerda qué procesó cada uno.
   eventos.suscribir('*', idempotente('notificaciones', partes.deduplicador, notificarViajes(partes.notificador)));
+  // El seguimiento no pasa por el deduplicador: si un evento le llega dos
+  // veces, él mismo no lo repite (recuerda los ids que mandó a cada conexión).
+  const seguimiento = new SeguimientoViajes();
+  eventos.suscribir('*', async (evento) => seguimiento.alEvento(evento));
   const despachador = new DespachadorOutbox(partes.outbox, eventos, partes.reloj, partes.registro);
-  return { eventos, despachador };
+  return { eventos, despachador, outbox: partes.outbox, seguimiento };
 }
 
 export function crearDependencias(opciones: OpcionesComposicion): Dependencias {
@@ -140,7 +150,7 @@ export function crearDependencias(opciones: OpcionesComposicion): Dependencias {
     const usuarios = new UsuarioRepositorioMemoria(reloj);
     const choferes = new ChoferRepositorioMemoria(usuarios);
     const outbox = new OutboxMemoria();
-    const { eventos, despachador } = armarEventos({
+    const { eventos, despachador, seguimiento } = armarEventos({
       outbox,
       deduplicador: new DeduplicadorMemoria(),
       notificador,
@@ -157,9 +167,14 @@ export function crearDependencias(opciones: OpcionesComposicion): Dependencias {
       calificaciones: new CalificacionRepositorioMemoria(outbox),
       eventos,
       despachador,
+      outbox,
+      seguimiento,
       idempotencia: new IdempotenciaRepositorioMemoria(),
       baseLista: async () => true,
-      cerrar: () => despachador.detener(),
+      cerrar: async () => {
+        seguimiento.cerrarTodas();
+        await despachador.detener();
+      },
     };
   }
 
@@ -177,8 +192,9 @@ export function crearDependencias(opciones: OpcionesComposicion): Dependencias {
     // parámetros de la conexión, que no tienen que ir a los logs.
     registro.error({ mensaje: error.message }, 'se perdió una conexión inactiva con la base');
   });
-  const { eventos, despachador } = armarEventos({
-    outbox: new OutboxPg(pool),
+  const outbox = new OutboxPg(pool);
+  const { eventos, despachador, seguimiento } = armarEventos({
+    outbox,
     deduplicador: new DeduplicadorPg(pool),
     notificador,
     reloj,
@@ -202,7 +218,10 @@ export function crearDependencias(opciones: OpcionesComposicion): Dependencias {
     },
     eventos,
     despachador,
+    outbox,
+    seguimiento,
     cerrar: async () => {
+      seguimiento.cerrarTodas();
       await despachador.detener();
       await pool.end();
     },

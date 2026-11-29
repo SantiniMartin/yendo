@@ -39,6 +39,10 @@ export function crearApagado(opciones: OpcionesApagado): (senal: string) => Prom
 
     registro.info({ senal }, 'llegó la señal de apagado: dejo de aceptar pedidos y termino los que están en curso');
     app.locals.cerrando = true;
+    // Las conexiones del seguimiento en tiempo real (#21) no terminan nunca
+    // solas: si no se cierran ahora, servidor.close() las esperaría hasta el
+    // plazo. Los clientes se reconectan (a otra instancia, en producción).
+    dependencias.seguimiento.cerrarTodas();
 
     // Red de seguridad por si algún pedido no termina nunca.
     const temporizador = setTimeout(() => {

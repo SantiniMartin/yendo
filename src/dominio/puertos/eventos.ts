@@ -23,7 +23,17 @@ export interface Outbox {
   // Un evento se puede entregar más de una vez (si el proceso se cae entre
   // entregarlo y marcarlo): los consumidores tienen que ser idempotentes.
   despachar(limite: number, entregar: (evento: Evento) => Promise<void>, fecha: Date): Promise<ResultadoDespacho>;
+  // Los eventos de un viaje en el orden en que pasaron, entregados o no, hasta
+  // LIMITE_EVENTOS_DEL_VIAJE. Con `despuesDe` (el id de un evento), solo los
+  // que vinieron después de ese. Si ese id no existe o es de otro viaje, los
+  // devuelve todos. Lo usa el seguimiento en tiempo real para mandar lo que el
+  // cliente se perdió mientras estaba sin conexión (#21).
+  delViaje(viajeId: string, despuesDe: string | null): Promise<Evento[]>;
 }
+
+// Un viaje tiene unos pocos eventos (uno por cambio de estado): el límite solo
+// existe para que un pedido nunca traiga una lista sin fin.
+export const LIMITE_EVENTOS_DEL_VIAJE = 100;
 
 export const MAX_INTENTOS = 5;
 

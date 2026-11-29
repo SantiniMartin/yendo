@@ -25,11 +25,12 @@ import {
 } from './esquemas.js';
 import { choferCercanoPublico, choferPublico, ubicacionPublica } from './respuestas.js';
 import { idDeRuta, sinConsulta } from './validacion.js';
+import type { SeguimientoViajes } from '../tiempo-real/seguimiento.js';
 
 const SIN_PERMISO = 'No tenés permiso para esta operación';
 
 export function rutasChoferes(
-  deps: DependenciasAutenticacion & DependenciasViajes & DependenciasUbicaciones,
+  deps: DependenciasAutenticacion & DependenciasViajes & DependenciasUbicaciones & { seguimiento: SeguimientoViajes },
 ): Router {
   const rutas = Router();
   rutas.use(autenticar(deps));
@@ -101,7 +102,10 @@ export function rutasChoferes(
     }
 
     const punto = esquemaUbicacion.parse(req.body);
-    res.json(ubicacionPublica(await registrarUbicacion(deps, idDeRuta(req), punto)));
+    const ubicacion = await registrarUbicacion(deps, idDeRuta(req), punto);
+    // A los que siguen un viaje de este chofer en tiempo real (#21).
+    deps.seguimiento.alUbicacion(ubicacion);
+    res.json(ubicacionPublica(ubicacion));
   });
 
   // Las ubicaciones que el chofer juntó mientras no tenía señal, todas juntas.
@@ -116,7 +120,11 @@ export function rutasChoferes(
 
     const { ubicaciones } = esquemaLoteDeUbicaciones.parse(req.body);
     const lote = ubicaciones.map(({ lat, lng, tomadaEn }) => ({ punto: { lat, lng }, tomadaEn: new Date(tomadaEn) }));
-    res.json(await registrarLoteDeUbicaciones(deps, idDeRuta(req), lote));
+    const resultado = await registrarLoteDeUbicaciones(deps, idDeRuta(req), lote);
+    // Al seguimiento solo le sirve la más nueva.
+    const ultima = await deps.ubicaciones.ultima(idDeRuta(req));
+    if (ultima && resultado.guardadas > 0) deps.seguimiento.alUbicacion(ultima);
+    res.json(resultado);
   });
 
   return rutas;
