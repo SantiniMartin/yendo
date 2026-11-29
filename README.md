@@ -66,6 +66,9 @@ Todas las rutas, salvo registro, login, `/health` y `/ready`, piden `Authorizati
 | GET | `/viajes/:id` | Su pasajero, su chofer, operador, admin | Datos del viaje y su historial |
 | POST | `/viajes/:id/aceptar` | chofer habilitado y disponible | Se asigna el viaje. Si otro chofer ganó: 409 |
 | POST | `/viajes/:id/cancelar` | El pasajero del viaje | `{ "motivo": "..." }` |
+| POST | `/viajes/:id/en-camino` | El chofer del viaje | Sale a buscar al pasajero (`chofer_en_camino`) |
+| POST | `/viajes/:id/iniciar` | El chofer del viaje | El pasajero subió (`en_curso`): desde acá se mide el tiempo real |
+| POST | `/viajes/:id/finalizar` | El chofer del viaje | Termina el viaje y devuelve `tarifaFinal` con la diferencia explicada. Fuera de orden: 409 `transicion_invalida` |
 | GET | `/health` | Cualquiera | El proceso está vivo (200) |
 | GET | `/ready` | Cualquiera | Puede atender pedidos: la base contesta y las migraciones están aplicadas (200), o está cerrando o sin base lista (503) |
 
@@ -227,7 +230,11 @@ tarifa = base + (km x precio por km) + (minutos x precio por minuto)      nunca 
 Todo va en **centavos enteros** (con decimales se acumulan errores de redondeo) y los precios son configurables (ver Configuración). Por defecto: base $800, $350 por km, $80 por minuto, mínimo $1.500 y máximo 100 km.
 
 - **Estimación previa:** `POST /viajes/estimar` y `POST /viajes` calculan la tarifa con la distancia y el tiempo estimados (hoy, en línea recta a 25 km/h). El viaje guarda la distancia, el tiempo y la tarifa estimados.
-- **Cálculo final (#27):** usará la misma función con la distancia y el tiempo reales. Si la tarifa final difiere de la estimada, es porque el recorrido fue otro, y como se guardó la estimación se puede explicar la diferencia.
+- **Cálculo final (#27):** al finalizar, la misma función con la distancia y el tiempo reales:
+  - **Tiempo real:** desde que el viaje pasó a `en_curso` hasta que el chofer lo finaliza (sale del historial).
+  - **Distancia real:** el largo de la línea que forman las ubicaciones que mandó el chofer en ese tramo (PostGIS: `ST_Length(ST_MakeLine(...))`). Si mandó menos de dos, se usa la distancia estimada.
+  - La distancia máxima no se aplica: sirve para no aceptar un pedido, pero un viaje que ya se hizo se cobra.
+  - La respuesta trae `tarifaFinal.diferencia` con los centavos, metros y segundos de diferencia y una `explicacion`, por ejemplo: *"Costó $350,00 más que la estimación: el recorrido fue 1,0 km más largo."*
 - **Casos borde:** distancia cero en la función da la tarifa mínima, pero pedir un viaje del mismo punto al mismo punto se rechaza (400 `viaje_sin_distancia`). Un viaje de más de la distancia máxima se rechaza (400 `viaje_demasiado_largo`).
 
 Ejemplo (3,6 km y 8 min 35 s): 80.000 + 3.578 x 35 + 515 x 8.000 / 60 = 273.897 centavos, es decir $2.738,97.

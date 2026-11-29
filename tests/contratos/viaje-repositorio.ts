@@ -4,6 +4,7 @@ import type { ChoferRepositorio } from '../../src/dominio/puertos/choferes.js';
 import type { UsuarioRepositorio } from '../../src/dominio/puertos/usuarios.js';
 import {
   AsignarSinAceptar,
+  FinalizarSinTarifa,
   ViajeNoEncontrado,
   type NuevoViaje,
   type ViajeRepositorio,
@@ -207,7 +208,7 @@ export function probarContratoViajeRepositorio(nombre: string, crear: () => Prom
         const viaje = await repos.viajes.crear(pedido);
 
         await expect(
-          repos.viajes.cambiarEstado(viaje.id, { hacia: 'finalizado', actor: 'chofer', fecha: FECHA }),
+          repos.viajes.cambiarEstado(viaje.id, { hacia: 'en_curso', actor: 'chofer', fecha: FECHA }),
         ).rejects.toBeInstanceOf(TransicionInvalida);
         await expect(
           repos.viajes.cambiarEstado(viaje.id, { hacia: 'cancelado_por_pasajero', actor: 'pasajero', fecha: FECHA }),
@@ -225,8 +226,96 @@ export function probarContratoViajeRepositorio(nombre: string, crear: () => Prom
 
       it('rechaza un viaje que no existe', async () => {
         await expect(
-          repos.viajes.cambiarEstado(ID_INEXISTENTE, { hacia: 'finalizado', actor: 'chofer', fecha: FECHA }),
+          repos.viajes.cambiarEstado(ID_INEXISTENTE, { hacia: 'en_curso', actor: 'chofer', fecha: FECHA }),
         ).rejects.toBeInstanceOf(ViajeNoEncontrado);
+      });
+
+      it('no sirve para finalizar: eso es finalizar(), que guarda la tarifa final', async () => {
+        const { id } = await repos.viajes.crear(pedido);
+
+        await expect(
+          repos.viajes.cambiarEstado(id, { hacia: 'finalizado', actor: 'chofer', fecha: FECHA }),
+        ).rejects.toBeInstanceOf(FinalizarSinTarifa);
+      });
+    });
+
+    describe('finalizar (#27)', () => {
+      const FIN = new Date('2026-11-09T15:20:00Z');
+      const TARIFA_FINAL = { metros: 4100, segundos: 900, tarifaCentavos: 343_500 };
+
+      // Un viaje aceptado, con el chofer en camino y el pasajero arriba.
+      async function viajeEnCurso(): Promise<{ id: string; choferId: string }> {
+        const { id } = await repos.viajes.crear(pedido);
+        const choferId = await chofer();
+        await repos.viajes.aceptar(id, choferId, FECHA);
+        await repos.viajes.cambiarEstado(id, { hacia: 'chofer_en_camino', actor: 'chofer', fecha: FECHA });
+        await repos.viajes.cambiarEstado(id, { hacia: 'en_curso', actor: 'chofer', fecha: FECHA });
+        return { id, choferId };
+      }
+
+      it('finaliza el viaje y guarda la tarifa final junto a la estimación', async () => {
+        const { id } = await viajeEnCurso();
+
+        const finalizado = await repos.viajes.finalizar(id, TARIFA_FINAL, FIN);
+
+        expect(finalizado).toMatchObject({ estado: 'finalizado', tarifaFinal: TARIFA_FINAL });
+        expect(finalizado.estimacion).toEqual(pedido.estimacion);
+        expect(finalizado.historial.at(-1)).toEqual({
+          desde: 'en_curso',
+          hacia: 'finalizado',
+          actor: 'chofer',
+          fecha: FIN,
+          motivo: null,
+        });
+        expect(await repos.viajes.buscarPorId(id)).toEqual(finalizado);
+      });
+
+      it('un viaje sin finalizar no tiene tarifa final', async () => {
+        const { id } = await viajeEnCurso();
+
+        expect((await repos.viajes.buscarPorId(id))?.tarifaFinal).toBeNull();
+      });
+
+      it('un viaje que no está en curso no se finaliza, y no cambia nada', async () => {
+        const { id } = await repos.viajes.crear(pedido);
+        await repos.viajes.aceptar(id, await chofer(), FECHA);
+        const antes = await repos.viajes.buscarPorId(id);
+
+        await expect(repos.viajes.finalizar(id, TARIFA_FINAL, FIN)).rejects.toBeInstanceOf(TransicionInvalida);
+        expect(await repos.viajes.buscarPorId(id)).toEqual(antes);
+      });
+
+      it('dos finalizaciones a la vez: una sola queda en el historial', async () => {
+        const { id } = await viajeEnCurso();
+
+        const resultados = await Promise.allSettled([
+          repos.viajes.finalizar(id, TARIFA_FINAL, FIN),
+          repos.viajes.finalizar(id, TARIFA_FINAL, FIN),
+        ]);
+
+        expect(resultados.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+        const rechazo = resultados.find((r) => r.status === 'rejected');
+        expect(rechazo?.reason).toBeInstanceOf(TransicionInvalida);
+        const final = await repos.viajes.buscarPorId(id);
+        expect(final?.historial.filter((c) => c.hacia === 'finalizado')).toHaveLength(1);
+      });
+
+      it('al finalizar, el chofer queda libre para aceptar otro viaje', async () => {
+        const { id, choferId } = await viajeEnCurso();
+        const otro = await repos.viajes.crear(pedido);
+
+        await repos.viajes.finalizar(id, TARIFA_FINAL, FIN);
+
+        expect((await repos.viajes.aceptar(otro.id, choferId, FIN)).choferId).toBe(choferId);
+      });
+
+      it('rechaza un viaje que no existe', async () => {
+        await expect(repos.viajes.finalizar(ID_INEXISTENTE, TARIFA_FINAL, FIN)).rejects.toBeInstanceOf(
+          ViajeNoEncontrado,
+        );
+        await expect(repos.viajes.finalizar('no-es-un-uuid', TARIFA_FINAL, FIN)).rejects.toBeInstanceOf(
+          ViajeNoEncontrado,
+        );
       });
     });
   });

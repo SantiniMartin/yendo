@@ -3,6 +3,7 @@ import { ChoferNoHabilitado } from '../../dominio/chofer.js';
 import { eventoDeCambio, eventoDeSolicitud } from '../../dominio/eventos.js';
 import {
   AsignarSinAceptar,
+  FinalizarSinTarifa,
   ViajeNoEncontrado,
   type NuevoViaje,
   type ViajeRepositorio,
@@ -12,9 +13,11 @@ import {
   cambiarEstado,
   crearViaje,
   esEstadoActivo,
+  finalizarConTarifa,
   type PedidoDeCambio,
   type Viaje,
 } from '../../dominio/viaje.js';
+import type { Estimacion } from '../../dominio/tarifa.js';
 import type { ChoferRepositorioMemoria } from './chofer-repositorio-memoria.js';
 import type { OutboxMemoria } from './outbox-memoria.js';
 
@@ -61,12 +64,22 @@ export class ViajeRepositorioMemoria implements ViajeRepositorio {
 
   async cambiarEstado(viajeId: string, pedido: PedidoDeCambio): Promise<Viaje> {
     if (pedido.hacia === 'asignado') throw new AsignarSinAceptar();
+    if (pedido.hacia === 'finalizado') throw new FinalizarSinTarifa();
     const viaje = this.porId.get(viajeId);
     if (!viaje) throw new ViajeNoEncontrado(viajeId);
 
     const cambiado = cambiarEstado(viaje, { ...pedido, fecha: new Date(pedido.fecha) });
     this.guardar(cambiado);
     return structuredClone(cambiado);
+  }
+
+  async finalizar(viajeId: string, tarifaFinal: Estimacion, fecha: Date): Promise<Viaje> {
+    const viaje = this.porId.get(viajeId);
+    if (!viaje) throw new ViajeNoEncontrado(viajeId);
+
+    const finalizado = finalizarConTarifa(viaje, tarifaFinal, new Date(fecha));
+    this.guardar(finalizado);
+    return structuredClone(finalizado);
   }
 
   // No es parte del puerto: lo usa UbicacionRepositorioMemoria para dejar

@@ -36,7 +36,12 @@ describe('notificarViajes', () => {
 
   it('cuando termina, le avisa al pasajero', async () => {
     const notificador = new NotificadorMemoria();
-    const finalizado: Evento = { ...asignado, id: 'e2', tipo: 'ViajeFinalizado' };
+    const finalizado: Evento = {
+      ...asignado,
+      id: 'e2',
+      tipo: 'ViajeFinalizado',
+      datos: { ...asignado.datos, tarifaFinalCentavos: 330_000 },
+    };
 
     await notificarViajes(notificador)(finalizado);
 

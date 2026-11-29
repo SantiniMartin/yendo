@@ -197,5 +197,59 @@ export function probarContratoUbicacionRepositorio(nombre: string, crear: () => 
         expect(await idsCercanos()).toEqual([]);
       });
     });
+
+    describe('metrosRecorridos (#27)', () => {
+      const minuto = (n: number) => new Date(ANTES.getTime() + n * 60_000);
+
+      it('suma los tramos entre ubicaciones, en el orden en que se registraron', async () => {
+        const choferId = await choferListo();
+        // Tres tramos de 0,001 grados hacia el norte: unos 333 m en total.
+        // Se registran desordenados: el recorrido sigue las fechas.
+        await repos.ubicaciones.registrar(choferId, alNorte(0.002), minuto(2));
+        await repos.ubicaciones.registrar(choferId, OBELISCO, minuto(0));
+        await repos.ubicaciones.registrar(choferId, alNorte(0.003), minuto(3));
+        await repos.ubicaciones.registrar(choferId, alNorte(0.001), minuto(1));
+
+        const metros = await repos.ubicaciones.metrosRecorridos(choferId, minuto(0), minuto(3));
+
+        expect(metros).toBeGreaterThan(330);
+        expect(metros).toBeLessThan(336);
+      });
+
+      it('si va y vuelve, cuenta la ida y la vuelta', async () => {
+        const choferId = await choferListo();
+        await repos.ubicaciones.registrar(choferId, OBELISCO, minuto(0));
+        await repos.ubicaciones.registrar(choferId, alNorte(0.001), minuto(1));
+        await repos.ubicaciones.registrar(choferId, OBELISCO, minuto(2));
+
+        const metros = await repos.ubicaciones.metrosRecorridos(choferId, minuto(0), minuto(2));
+
+        expect(metros).toBeGreaterThan(220);
+        expect(metros).toBeLessThan(224);
+      });
+
+      it('solo cuenta las ubicaciones del tramo y de ese chofer', async () => {
+        const choferId = await choferListo();
+        const otro = await choferListo();
+        await repos.ubicaciones.registrar(choferId, alNorte(0.01), minuto(-1));
+        await repos.ubicaciones.registrar(choferId, OBELISCO, minuto(0));
+        await repos.ubicaciones.registrar(choferId, alNorte(0.001), minuto(1));
+        await repos.ubicaciones.registrar(choferId, alNorte(0.01), minuto(5));
+        await repos.ubicaciones.registrar(otro, alNorte(0.005), minuto(1));
+
+        const metros = await repos.ubicaciones.metrosRecorridos(choferId, minuto(0), minuto(1));
+
+        expect(metros).toBeGreaterThan(110);
+        expect(metros).toBeLessThan(112);
+      });
+
+      it('con menos de dos ubicaciones en el tramo no hay recorrido: null', async () => {
+        const choferId = await choferListo();
+        expect(await repos.ubicaciones.metrosRecorridos(choferId, minuto(0), minuto(3))).toBeNull();
+
+        await repos.ubicaciones.registrar(choferId, OBELISCO, minuto(1));
+        expect(await repos.ubicaciones.metrosRecorridos(choferId, minuto(0), minuto(3))).toBeNull();
+      });
+    });
   });
 }

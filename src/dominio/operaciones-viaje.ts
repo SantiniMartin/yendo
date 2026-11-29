@@ -1,6 +1,7 @@
-// Casos de uso de los viajes: pedirlos con su estimación de tarifa (#15) y,
-// desde #16, la disponibilidad del chofer, aceptar y cancelar. Solo usan puertos: se prueban con los adaptadores en
-// memoria. La autorización (quién puede pedir cada cosa) la chequea la ruta
+// Casos de uso de los viajes: pedirlos con su estimación de tarifa (#15), la
+// disponibilidad del chofer, aceptar y cancelar (#16) y llevar el viaje hasta
+// el final con su tarifa final (#27). Solo usan puertos: se prueban con los
+// adaptadores en memoria. La autorización (quién puede pedir cada cosa) la chequea la ruta
 // con las reglas de autorizacion.ts, igual que en autenticacion.ts.
 
 import { ChoferNoEncontrado } from './autenticacion.js';
@@ -8,13 +9,20 @@ import type { Chofer } from './chofer.js';
 import type { ChoferRepositorio } from './puertos/choferes.js';
 import type { Distancias, Punto } from './puertos/distancias.js';
 import type { Reloj } from './puertos/reloj.js';
+import type { UbicacionRepositorio } from './puertos/ubicaciones.js';
 import { ViajeNoEncontrado, type ViajeRepositorio } from './puertos/viajes.js';
-import { estimarViaje as calcularEstimacion, type Estimacion, type ParametrosTarifa } from './tarifa.js';
-import type { Viaje } from './viaje.js';
+import {
+  calcularTarifaFinal,
+  estimarViaje as calcularEstimacion,
+  type Estimacion,
+  type ParametrosTarifa,
+} from './tarifa.js';
+import { inicioDelRecorrido, TransicionInvalida, type Viaje } from './viaje.js';
 
 export interface DependenciasViajes {
   viajes: ViajeRepositorio;
   choferes: ChoferRepositorio;
+  ubicaciones: UbicacionRepositorio;
   reloj: Reloj;
   distancias: Distancias;
   parametrosTarifa: ParametrosTarifa;
@@ -76,4 +84,51 @@ export async function solicitarViaje(
 ): Promise<Viaje> {
   const estimacion = await estimarViaje(deps, origen, destino);
   return deps.viajes.crear({ pasajeroId, origen, destino, estimacion, solicitadoEn: deps.reloj.ahora() });
+}
+
+// El viaje de un chofer. El chofer de un viaje no cambia una vez asignado, así
+// que se puede chequear antes de bloquear. Uno ajeno da el mismo error que uno
+// que no existe, igual que con el pasajero.
+async function viajeDelChofer(deps: DependenciasViajes, choferId: string, viajeId: string): Promise<Viaje> {
+  const viaje = await deps.viajes.buscarPorId(viajeId);
+  if (!viaje || viaje.choferId !== choferId) throw new ViajeNoEncontrado(viajeId);
+  return viaje;
+}
+
+// Los dos pasos del medio: el chofer sale a buscar al pasajero
+// (chofer_en_camino) y lo sube (en_curso). La tabla de transiciones decide si
+// se puede: por ejemplo, no se puede arrancar sin haber salido.
+export async function avanzarViaje(
+  deps: DependenciasViajes,
+  choferId: string,
+  viajeId: string,
+  hacia: 'chofer_en_camino' | 'en_curso',
+): Promise<Viaje> {
+  await viajeDelChofer(deps, choferId, viajeId);
+  return deps.viajes.cambiarEstado(viajeId, { hacia, actor: 'chofer', fecha: deps.reloj.ahora() });
+}
+
+// El chofer termina el viaje (#27). La tarifa final la calcula el servidor con
+// la misma función que la estimación (invariante 7), pero con lo que pasó de
+// verdad:
+//
+// - el tiempo, desde que el viaje pasó a en_curso hasta ahora;
+// - la distancia, uniendo las ubicaciones que mandó el chofer en ese tramo.
+//   Si no mandó al menos dos (por ejemplo, sin el simulador), no hay con qué
+//   medirla y se usa la estimada.
+export async function finalizarViaje(deps: DependenciasViajes, choferId: string, viajeId: string): Promise<Viaje> {
+  const viaje = await viajeDelChofer(deps, choferId, viajeId);
+  const inicio = inicioDelRecorrido(viaje);
+  // Todavía no arrancó: la misma respuesta que daría la tabla de transiciones.
+  if (!inicio) throw new TransicionInvalida(viaje.estado, 'finalizado', 'chofer');
+
+  const fin = deps.reloj.ahora();
+  const segundos = Math.max(0, Math.round((fin.getTime() - inicio.getTime()) / 1000));
+  const medidos = await deps.ubicaciones.metrosRecorridos(choferId, inicio, fin);
+  const metros = medidos === null ? viaje.estimacion.metros : Math.round(medidos);
+
+  const tarifaFinal = calcularTarifaFinal({ metros, segundos }, deps.parametrosTarifa);
+  // Si dos pedidos de finalizar llegan a la vez, el repositorio bloquea el
+  // viaje: el segundo lo encuentra finalizado y recibe TransicionInvalida.
+  return deps.viajes.finalizar(viajeId, tarifaFinal, fin);
 }

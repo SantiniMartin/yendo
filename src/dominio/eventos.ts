@@ -28,7 +28,11 @@ export type DatosEvento =
         motivo: string;
       };
     }
-  | { tipo: 'ViajeFinalizado'; datos: { viajeId: string; pasajeroId: string; choferId: string } }
+  | {
+      tipo: 'ViajeFinalizado';
+      // La tarifa final va en el evento: el cobro (#27) la necesita.
+      datos: { viajeId: string; pasajeroId: string; choferId: string; tarifaFinalCentavos: number };
+    }
   // Lo emite la calificación mutua (#25); acá solo queda declarado.
   | {
       tipo: 'CalificacionRegistrada';
@@ -69,8 +73,12 @@ export function eventoDeCambio(viaje: Viaje): EventoNuevo | null {
   if (cambio.hacia === 'asignado' && viaje.choferId) {
     return { tipo: 'ViajeAsignado', ocurridoEn: cambio.fecha, datos: { ...base, choferId: viaje.choferId } };
   }
-  if (cambio.hacia === 'finalizado' && viaje.choferId) {
-    return { tipo: 'ViajeFinalizado', ocurridoEn: cambio.fecha, datos: { ...base, choferId: viaje.choferId } };
+  if (cambio.hacia === 'finalizado' && viaje.choferId && viaje.tarifaFinal) {
+    return {
+      tipo: 'ViajeFinalizado',
+      ocurridoEn: cambio.fecha,
+      datos: { ...base, choferId: viaje.choferId, tarifaFinalCentavos: viaje.tarifaFinal.tarifaCentavos },
+    };
   }
   if (cambio.hacia === 'cancelado_por_pasajero' || cambio.hacia === 'cancelado_por_chofer') {
     return {

@@ -28,7 +28,7 @@ function agregarEventos(outbox: OutboxMemoria, cantidad: number): void {
     outbox.agregar({
       tipo: 'ViajeFinalizado',
       ocurridoEn: FECHA,
-      datos: { viajeId: `v${i}`, pasajeroId: 'p', choferId: 'c' },
+      datos: { viajeId: `v${i}`, pasajeroId: 'p', choferId: 'c', tarifaFinalCentavos: 330_000 },
     });
   }
 }

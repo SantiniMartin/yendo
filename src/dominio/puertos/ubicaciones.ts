@@ -16,4 +16,8 @@ export interface UbicacionRepositorio {
   // cercano al más lejano; a igual distancia, por id, para que el orden no
   // dependa de la base.
   buscarCercanos(criterio: CriterioCercanos): Promise<ChoferCercano[]>;
+  // Cuántos metros recorrió el chofer entre dos fechas, uniendo sus
+  // ubicaciones en orden (#27). null si mandó menos de dos: con un solo punto
+  // no hay recorrido que medir.
+  metrosRecorridos(choferId: string, desde: Date, hasta: Date): Promise<number | null>;
 }

@@ -56,6 +56,12 @@ export function puedeAceptarViajes(solicitante: Solicitante): boolean {
   return solicitante.rol === 'chofer';
 }
 
+// Solo los choferes llevan viajes (salir, arrancar, finalizar). Que sea el
+// chofer asignado a ese viaje lo chequea el caso de uso (operaciones-viaje.ts).
+export function puedeConducirViajes(solicitante: Solicitante): boolean {
+  return solicitante.rol === 'chofer';
+}
+
 // Solo los pasajeros piden viajes. El pasajero del viaje sale del token, nunca
 // del cuerpo del pedido.
 export function puedePedirViajes(solicitante: Solicitante): boolean {
