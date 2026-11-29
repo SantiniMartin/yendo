@@ -15,11 +15,13 @@ import { ESTIMACION_DE_PRUEBA } from '../ayudantes/viajes.js';
 const url = process.env.TEST_DATABASE_URL;
 if (!url) throw new Error('Falta TEST_DATABASE_URL. Copiá .env.example a .env.');
 
-const CHOFERES_POR_CARRERA = 20;
+// El enunciado (6.3) pide al menos 50 aceptaciones simultáneas del mismo viaje.
+const CHOFERES_POR_CARRERA = 50;
 const RONDAS = 10;
 
 // Una conexión por chofer, para que ninguna aceptación espere al pool en vez
-// de esperar el bloqueo.
+// de esperar el bloqueo. 55 conexiones entran en las 100 que PostgreSQL
+// acepta por defecto (los archivos de integración corren de a uno).
 const pool = new pg.Pool({ connectionString: url, max: CHOFERES_POR_CARRERA + 5 });
 const usuarios = new UsuarioRepositorioPg(pool);
 const choferes = new ChoferRepositorioPg(pool);

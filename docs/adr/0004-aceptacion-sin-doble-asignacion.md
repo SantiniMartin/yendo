@@ -26,7 +26,7 @@ Dentro de una transacción se bloquea la fila del viaje, después la del chofer,
   - El que pierde recibe un error claro ("el viaje ya no está disponible"), sin reintentos.
   - Es lo que pide la consigna y lo que se explica en la defensa: el bloqueo está a la vista en el SQL.
 - **Desventajas:**
-  - Los pedidos sobre el mismo viaje se atienden de a uno. Para un viaje con 20 choferes compitiendo son milisegundos, pero no escala a miles de pedidos sobre la misma fila.
+  - Los pedidos sobre el mismo viaje se atienden de a uno. Para un viaje con 50 choferes compitiendo son milisegundos, pero no escala a miles de pedidos sobre la misma fila.
   - Si dos operaciones bloquean las mismas filas en distinto orden, pueden quedar esperándose para siempre (deadlock). Hay que respetar el orden en todo el código.
 
 ### Opción B: actualización condicional (bloqueo optimista)
@@ -86,7 +86,7 @@ Detalles que salen de la decisión:
 ## Consecuencias
 
 - **Ganamos:**
-  - Las invariantes 4 y 5 se cumplen bajo concurrencia real. Lo prueban los tests de `tests/integracion/concurrencia.test.ts` (#17): 20 choferes contra el mismo viaje, un chofer contra 20 viajes, órdenes cruzados sin deadlocks y cancelación simultánea.
+  - Las invariantes 4 y 5 se cumplen bajo concurrencia real. Lo prueban los tests de `tests/integracion/concurrencia.test.ts` (#17): 50 choferes contra el mismo viaje (10 rondas, lo mínimo que pide el enunciado en 6.3), un chofer contra 50 viajes, órdenes cruzados sin deadlocks y cancelación simultánea.
   - La regla vive en un solo lugar del dominio.
 - **Perdemos:** las aceptaciones de un mismo viaje se atienden de a una. Con la escala del trabajo (500 choferes simulados) no se nota.
 - **Queda más difícil:** agregar operaciones que bloqueen viaje y chofer en otro orden. Quien escriba una tiene que leer este ADR.
