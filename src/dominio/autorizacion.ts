@@ -62,6 +62,12 @@ export function puedeConducirViajes(solicitante: Solicitante): boolean {
   return solicitante.rol === 'chofer';
 }
 
+// Califican los que viajan: pasajeros y choferes (variante F, #25). Que haya
+// participado de ese viaje lo chequea prepararCalificacion (calificacion.ts).
+export function puedeCalificar(solicitante: Solicitante): boolean {
+  return solicitante.rol === 'pasajero' || solicitante.rol === 'chofer';
+}
+
 // Solo los pasajeros piden viajes. El pasajero del viaje sale del token, nunca
 // del cuerpo del pedido.
 export function puedePedirViajes(solicitante: Solicitante): boolean {

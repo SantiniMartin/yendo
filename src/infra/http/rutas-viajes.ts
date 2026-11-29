@@ -1,7 +1,9 @@
 import { Router } from 'express';
 import type { DependenciasAutenticacion } from '../../dominio/autenticacion.js';
+import { calificarViaje, type DependenciasCalificaciones } from '../../dominio/operaciones-calificacion.js';
 import {
   puedeAceptarViajes,
+  puedeCalificar,
   puedeCancelarComoPasajero,
   puedeConducirViajes,
   puedePedirViajes,
@@ -18,14 +20,16 @@ import {
 } from '../../dominio/operaciones-viaje.js';
 import { autenticar, usuarioAutenticado } from './autenticacion.js';
 import { responderError } from './errores.js';
-import { esquemaCancelacion, esquemaPedidoDeViaje } from './esquemas.js';
+import { esquemaCalificacion, esquemaCancelacion, esquemaPedidoDeViaje } from './esquemas.js';
 import { idempotente, type DependenciasIdempotencia } from './idempotencia.js';
-import { estimacionPublica, viajePublico } from './respuestas.js';
+import { calificacionPublica, estimacionPublica, viajePublico } from './respuestas.js';
 import { idDeRuta, sinConsulta } from './validacion.js';
 
 const SIN_PERMISO = 'No tenés permiso para esta operación';
 
-export function rutasViajes(deps: DependenciasAutenticacion & DependenciasViajes & DependenciasIdempotencia): Router {
+export function rutasViajes(
+  deps: DependenciasAutenticacion & DependenciasViajes & DependenciasIdempotencia & DependenciasCalificaciones,
+): Router {
   const rutas = Router();
   rutas.use(autenticar(deps));
   rutas.use(sinConsulta);
@@ -100,6 +104,17 @@ export function rutasViajes(deps: DependenciasAutenticacion & DependenciasViajes
     if (!puedeConducirViajes(solicitante)) return responderError(res, 403, 'sin_permiso', SIN_PERMISO);
 
     res.json(viajePublico(await finalizarViaje(deps, solicitante.id, idDeRuta(req))));
+  });
+
+  // Pasajero o chofer del viaje califican al otro (variante F, #25). Una vez
+  // por viaje y por parte: el segundo intento (o el doble click) da 409.
+  rutas.post('/:id/calificacion', async (req, res) => {
+    const solicitante = usuarioAutenticado(res);
+    if (!puedeCalificar(solicitante)) return responderError(res, 403, 'sin_permiso', SIN_PERMISO);
+
+    const { puntaje } = esquemaCalificacion.parse(req.body);
+    const calificacion = await calificarViaje(deps, solicitante.id, idDeRuta(req), puntaje);
+    res.status(201).json(calificacionPublica(calificacion));
   });
 
   return rutas;

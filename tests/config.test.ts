@@ -34,6 +34,7 @@ describe('leerConfig', () => {
       proxiesDeConfianza: 0,
       tarifa: PARAMETROS_TARIFA_POR_DEFECTO,
       busquedaCercanos: 'indice',
+      ventanaCalificacionHoras: 24,
     });
   });
 
