@@ -22,14 +22,15 @@ const CHOFERES = [
   { email: 'chofer.pendiente@yendo.test', habilitado: false, patente: 'AC456EF', marca: 'Fiat', modelo: 'Cronos', color: 'Gris' },
 ];
 
-// Un viaje solicitado por la pasajera de prueba, del Obelisco a UTN FRBA,
+// Un viaje solicitado por la pasajera de prueba, en Resistencia: de la Plaza
+// 25 de Mayo a la UTN FRRe (coordenadas aproximadas),
 // para probar la aceptación sin tener que pedirlo antes. El id es fijo para
 // que correr el seed dos veces no cree otro.
 const VIAJE_DE_PRUEBA = {
   id: '6f1c2a54-8d3e-4b7a-9c10-2e5f7a8b9c01',
   pasajero: 'pasajero@yendo.test',
-  origen: { lat: -34.6037, lng: -58.3816 },
-  destino: { lat: -34.5986, lng: -58.4202 },
+  origen: { lat: -27.4514, lng: -58.9867 },
+  destino: { lat: -27.4512, lng: -58.9797 },
 };
 
 if (process.env.NODE_ENV === 'production') {

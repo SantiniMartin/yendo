@@ -25,13 +25,15 @@ export interface Viaje {
   cobro?: { estado: 'aprobado' | 'rechazado'; montoCentavos: number } | null;
 }
 
-// Lugares para elegir sin escribir coordenadas.
+// Lugares de Resistencia (Chaco) para elegir sin escribir coordenadas. Las
+// coordenadas son aproximadas: alcanzan para calcular distancias y tarifas.
 export const LUGARES: { nombre: string; punto: Punto }[] = [
-  { nombre: 'Obelisco', punto: { lat: -34.6037, lng: -58.3816 } },
-  { nombre: 'UTN FRBA', punto: { lat: -34.5986, lng: -58.4202 } },
-  { nombre: 'Palermo', punto: { lat: -34.5781, lng: -58.4265 } },
-  { nombre: 'Aeroparque', punto: { lat: -34.5592, lng: -58.4156 } },
-  { nombre: 'Constitución', punto: { lat: -34.6276, lng: -58.3811 } },
+  { nombre: 'Plaza 25 de Mayo', punto: { lat: -27.4514, lng: -58.9867 } },
+  { nombre: 'UTN FRRe', punto: { lat: -27.4512, lng: -58.9797 } },
+  { nombre: 'UNNE (Campus Resistencia)', punto: { lat: -27.4664, lng: -58.985 } },
+  { nombre: 'Domo del Centenario', punto: { lat: -27.4721, lng: -58.9753 } },
+  { nombre: 'Aeropuerto', punto: { lat: -27.4497, lng: -59.0561 } },
+  { nombre: 'Barranqueras', punto: { lat: -27.4837, lng: -58.9353 } },
 ];
 
 export const NOMBRE_ESTADO: Record<string, string> = {

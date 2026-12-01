@@ -59,7 +59,7 @@ Todas las rutas, salvo registro, login, `/health` y `/ready`, piden `Authorizati
 | GET | `/choferes/pendientes` | admin | Choferes que esperan habilitación |
 | POST | `/choferes/:id/habilitar` | admin | Habilita a un chofer |
 | PUT | `/choferes/:id/disponibilidad` | El mismo chofer | `{ "disponible": true }` para empezar a recibir viajes |
-| PUT | `/choferes/:id/ubicacion` | El mismo chofer, habilitado y disponible | `{ "lat": -34.6037, "lng": -58.3816 }`. La fecha la pone el servidor |
+| PUT | `/choferes/:id/ubicacion` | El mismo chofer, habilitado y disponible | `{ "lat": -27.4514, "lng": -58.9867 }`. La fecha la pone el servidor |
 | POST | `/choferes/:id/ubicaciones` | El mismo chofer, habilitado y disponible | Las que juntó sin señal: `{ "ubicaciones": [{ "lat", "lng", "tomadaEn": "ISO" }] }`, hasta 100. Ver [Cortes de red](#cortes-de-red) |
 | GET | `/choferes/cercanos?lat=&lng=` | operador, admin | Choferes disponibles y libres cerca del punto, en el orden en que se les ofrecería el viaje (por franja de distancia y promedio, ver [Promedio y orden](#promedio-y-orden-de-las-ofertas)), con su promedio. Opcionales: `radioMetros` (3000, máximo 20000) y `limite` (10, máximo 50) |
 | POST | `/viajes/estimar` | pasajero | `{ "origen": {"lat", "lng"}, "destino": {...} }`. Cuánto costaría el viaje, sin pedirlo |
@@ -334,7 +334,7 @@ Las redes fallan: si el pasajero toca "pedir viaje" y no le llega la respuesta, 
 ```bash
 curl -X POST localhost:3000/viajes -H 'Content-Type: application/json' -H 'Authorization: Bearer <token>' \
   -H 'Idempotency-Key: 6b0d3f1e-8a52-4c1b-9d7e-2f4a1c9e0b33' \
-  -d '{"origen":{"lat":-34.6037,"lng":-58.3816},"destino":{"lat":-34.5986,"lng":-58.4202}}'
+  -d '{"origen":{"lat":-27.4514,"lng":-58.9867},"destino":{"lat":-27.4664,"lng":-58.985}}'
 # repetirlo devuelve el mismo viaje, con el encabezado Idempotent-Replayed: true, sin crear otro
 ```
 
@@ -398,7 +398,7 @@ event: estado
 data: {"tipo":"ViajeAsignado","estado":"asignado","choferId":"...",...}
 
 event: ubicacion
-data: {"lat":-34.6031,"lng":-58.3815,"registradaEn":"..."}
+data: {"lat":-27.4520,"lng":-58.9860,"registradaEn":"..."}
 
 : latido                                               <- cada 15 s, para que no se corte
 ```

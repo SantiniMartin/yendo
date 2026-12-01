@@ -4,10 +4,11 @@ import type { Punto } from '../src/dominio/puertos/distancias.js';
 // mueve cada chofer y cómo se resumen los tiempos de respuesta. Están aparte
 // de simular-choferes.ts para poder probarlas (tests/simulador.test.ts).
 
-// El centro de la simulación (el Obelisco) y hasta dónde se mueven los choferes:
-// un cuadrado de unos 20 km de lado, como la Ciudad de Buenos Aires.
-export const CENTRO: Punto = { lat: -34.6037, lng: -58.3816 };
-export const MEDIO_LADO_GRADOS = 0.09;
+// El centro de la simulación (la Plaza 25 de Mayo de Resistencia) y hasta dónde
+// se mueven los choferes: un cuadrado de unos 13 km de lado, que cubre el Gran
+// Resistencia (con Barranqueras y Fontana).
+export const CENTRO: Punto = { lat: -27.4514, lng: -58.9867 };
+export const MEDIO_LADO_GRADOS = 0.06;
 
 const METROS_POR_GRADO_LAT = 111_320;
 const metrosPorGradoLng = (lat: number) => METROS_POR_GRADO_LAT * Math.cos((lat * Math.PI) / 180);

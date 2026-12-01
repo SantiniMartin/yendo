@@ -95,7 +95,7 @@ export const esquemaLoteDeUbicaciones = z.strictObject({
     .max(LOTE_MAXIMO),
 });
 
-// GET /choferes/cercanos?lat=-34.6&lng=-58.38&radioMetros=3000&limite=10.
+// GET /choferes/cercanos?lat=-27.45&lng=-58.98&radioMetros=3000&limite=10.
 // La consulta llega como texto: z.coerce lo convierte en número. Un parámetro
 // repetido (?lat=1&lat=2) llega como lista, no es un número y se rechaza.
 export const esquemaBusquedaCercanos = z.strictObject({

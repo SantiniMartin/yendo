@@ -62,7 +62,7 @@ export function Pasajero({ sesion }: { sesion: Sesion }) {
 
 function PedirViaje({ alPedir }: { alPedir: (viaje: Viaje) => void }) {
   const [origen, setOrigen] = useState(0);
-  const [destino, setDestino] = useState(1);
+  const [destino, setDestino] = useState(2);
   const [estimacion, setEstimacion] = useState<Estimacion | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pidiendo, setPidiendo] = useState(false);
