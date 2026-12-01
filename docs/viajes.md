@@ -92,7 +92,7 @@ El viaje guarda la distancia, el tiempo y la tarifa **estimados**. Al finalizar 
 
 ## Qué quedó pendiente
 
-- La cancelación del chofer y la del operador, que elige a pedido de quién (decisión del 05/11).
+- La cancelación del chofer (la del operador, a pedido de quién, está desde #27: `POST /viajes/:id/cancelar-operador`).
 - El cobro simulado al finalizar (#27): el evento `ViajeFinalizado` ya lleva `tarifaFinalCentavos` para eso.
 - Ofertas (#20): hoy cualquier chofer habilitado puede aceptar cualquier viaje solicitado si conoce el id. Con las ofertas, solo el chofer al que se le ofreció.
 - Idempotency-Key en la aceptación: hoy, si el chofer reintenta y ya ganó, recibe 409 aunque el viaje sea suyo. #18 solo la aplicó a `POST /viajes`.

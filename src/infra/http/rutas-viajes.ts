@@ -5,25 +5,35 @@ import { calificarViaje, type DependenciasCalificaciones } from '../../dominio/o
 import { pagarViaje, type DependenciasCobro } from '../../dominio/saga-cobro.js';
 import {
   puedeAceptarViajes,
+  puedeAtenderViajes,
   puedeCalificar,
   puedeCancelarComoPasajero,
   puedeConducirViajes,
   puedePedirViajes,
   puedeVerViaje,
+  tieneHistorial,
   type Solicitante,
 } from '../../dominio/autorizacion.js';
 import {
   aceptarViaje,
   avanzarViaje,
+  cancelarComoOperador,
   cancelarComoPasajero,
   estimarViaje,
   finalizarViaje,
+  historialDe,
+  viajesEnCurso,
   solicitarViaje,
   type DependenciasViajes,
 } from '../../dominio/operaciones-viaje.js';
 import { autenticar, usuarioAutenticado } from './autenticacion.js';
 import { responderError } from './errores.js';
-import { esquemaCalificacion, esquemaCancelacion, esquemaPedidoDeViaje } from './esquemas.js';
+import {
+  esquemaCalificacion,
+  esquemaCancelacion,
+  esquemaCancelacionOperador,
+  esquemaPedidoDeViaje,
+} from './esquemas.js';
 import { idempotente, type DependenciasIdempotencia } from './idempotencia.js';
 import { calificacionPublica, cobroPublico, estimacionPublica, viajePublico } from './respuestas.js';
 import type { Registro } from '../registro.js';
@@ -81,6 +91,24 @@ export function rutasViajes(
       return { estado: 201, cuerpo: viajePublico(viaje) };
     }),
   );
+
+  // Historial (#27): los viajes de quien pide, del más nuevo al más viejo.
+  // Van antes de '/:id': si no, Express tomaría "mios" como un id.
+  rutas.get('/mios', async (_req, res) => {
+    const solicitante = usuarioAutenticado(res);
+    if (!tieneHistorial(solicitante)) return responderError(res, 403, 'sin_permiso', SIN_PERMISO);
+
+    const rol = solicitante.rol === 'pasajero' ? 'pasajero' : 'chofer';
+    const viajes = await historialDe(deps, { id: solicitante.id, rol });
+    res.json({ viajes: viajes.map(viajePublico) });
+  });
+
+  // Panel del operador (#27): los viajes que todavía no terminaron.
+  rutas.get('/activos', async (_req, res) => {
+    if (!puedeAtenderViajes(usuarioAutenticado(res))) return responderError(res, 403, 'sin_permiso', SIN_PERMISO);
+
+    res.json({ viajes: (await viajesEnCurso(deps)).map(viajePublico) });
+  });
 
   rutas.get('/:id', async (req, res) => {
     // A diferencia de /usuarios/:id, hay que buscar el viaje para saber de
@@ -156,6 +184,14 @@ export function rutasViajes(
       cuerpo: viajePublico(await aceptarViaje(deps, usuarioAutenticado(res).id, idDeRuta(req))),
     })),
   );
+
+  // El operador cancela con motivo y a pedido de quién (#27).
+  rutas.post('/:id/cancelar-operador', async (req, res) => {
+    if (!puedeAtenderViajes(usuarioAutenticado(res))) return responderError(res, 403, 'sin_permiso', SIN_PERMISO);
+
+    const { motivo, aPedidoDe } = esquemaCancelacionOperador.parse(req.body);
+    res.json(viajePublico(await cancelarComoOperador(deps, idDeRuta(req), motivo, aPedidoDe)));
+  });
 
   rutas.post('/:id/cancelar', async (req, res) => {
     const solicitante = usuarioAutenticado(res);

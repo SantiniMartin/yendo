@@ -54,6 +54,12 @@ export const esquemaDisponibilidad = z.strictObject({
   disponible: z.boolean(),
 });
 
+// El operador cancela indicando a pedido de quién (#27).
+export const esquemaCancelacionOperador = z.strictObject({
+  motivo: texto(500),
+  aPedidoDe: z.enum(['pasajero', 'chofer']),
+});
+
 export const esquemaCancelacion = z.strictObject({
   motivo: texto(500),
 });

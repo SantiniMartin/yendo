@@ -68,6 +68,17 @@ export function puedeCalificar(solicitante: Solicitante): boolean {
   return solicitante.rol === 'pasajero' || solicitante.rol === 'chofer';
 }
 
+// El historial propio lo tienen los que viajan: pasajeros y choferes.
+export function tieneHistorial(solicitante: Solicitante): boolean {
+  return solicitante.rol === 'pasajero' || solicitante.rol === 'chofer';
+}
+
+// El panel de viajes en curso y la cancelación a pedido de una de las partes
+// son del personal que atiende los viajes.
+export function puedeAtenderViajes(solicitante: Solicitante): boolean {
+  return esPersonal(solicitante);
+}
+
 // Solo los pasajeros piden viajes. El pasajero del viaje sale del token, nunca
 // del cuerpo del pedido.
 export function puedePedirViajes(solicitante: Solicitante): boolean {

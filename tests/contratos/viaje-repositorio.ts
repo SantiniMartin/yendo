@@ -318,5 +318,52 @@ export function probarContratoViajeRepositorio(nombre: string, crear: () => Prom
         );
       });
     });
+
+    describe('listar (#27: historial y panel)', () => {
+      // Cada viaje con su propia hora, así el orden no depende de un empate.
+      const aLas = (minuto: number) => ({ ...pedido, solicitadoEn: new Date(FECHA.getTime() + minuto * 60_000) });
+
+      it('los del pasajero, del más nuevo al más viejo, con su historial', async () => {
+        const viejo = await repos.viajes.crear(aLas(0));
+        const nuevo = await repos.viajes.crear(aLas(5));
+        await repos.viajes.aceptar(nuevo.id, await chofer(), FECHA);
+
+        const viajes = await repos.viajes.listar({ pasajeroId: pedido.pasajeroId, limite: 10 });
+
+        expect(viajes.map((v) => v.id)).toEqual([nuevo.id, viejo.id]);
+        expect(viajes[0]!.historial.map((c) => c.hacia)).toEqual(['asignado']);
+        expect(viajes[1]!.historial).toEqual([]);
+      });
+
+      it('los del chofer: solo los que llevó él', async () => {
+        const suyo = await repos.viajes.crear(aLas(0));
+        const ajeno = await repos.viajes.crear(aLas(1));
+        const choferId = await chofer();
+        await repos.viajes.aceptar(suyo.id, choferId, FECHA);
+        await repos.viajes.aceptar(ajeno.id, await chofer(), FECHA);
+
+        expect((await repos.viajes.listar({ choferId, limite: 10 })).map((v) => v.id)).toEqual([suyo.id]);
+      });
+
+      it('solo los que no terminaron', async () => {
+        const enCurso = await repos.viajes.crear(aLas(0));
+        const cancelado = await repos.viajes.crear(aLas(1));
+        await repos.viajes.cambiarEstado(cancelado.id, {
+          hacia: 'cancelado_por_pasajero',
+          actor: 'pasajero',
+          fecha: FECHA,
+          motivo: 'Ya no',
+        });
+
+        expect((await repos.viajes.listar({ soloEnCurso: true, limite: 10 })).map((v) => v.id)).toEqual([enCurso.id]);
+      });
+
+      it('respeta el límite y un id inválido no trae nada', async () => {
+        for (let i = 0; i < 3; i++) await repos.viajes.crear(aLas(i));
+
+        expect(await repos.viajes.listar({ pasajeroId: pedido.pasajeroId, limite: 2 })).toHaveLength(2);
+        expect(await repos.viajes.listar({ pasajeroId: 'no-es-un-uuid', limite: 10 })).toEqual([]);
+      });
+    });
   });
 }

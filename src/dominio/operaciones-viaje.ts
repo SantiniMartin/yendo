@@ -48,6 +48,41 @@ export async function aceptarViaje(deps: DependenciasViajes, choferId: string, v
   return deps.viajes.aceptar(viajeId, choferId, deps.reloj.ahora());
 }
 
+// Cuántos viajes devuelve como mucho el historial o el panel.
+export const LIMITE_LISTADO = 50;
+
+// El historial de quien pide (#27): el pasajero ve los viajes que pidió y el
+// chofer los que llevó. Nadie ve los de otro.
+export async function historialDe(
+  deps: DependenciasViajes,
+  usuario: { id: string; rol: 'pasajero' | 'chofer' },
+): Promise<Viaje[]> {
+  const filtro = usuario.rol === 'pasajero' ? { pasajeroId: usuario.id } : { choferId: usuario.id };
+  return deps.viajes.listar({ ...filtro, limite: LIMITE_LISTADO });
+}
+
+// El panel del operador (#27): los viajes que todavía no terminaron.
+export async function viajesEnCurso(deps: DependenciasViajes): Promise<Viaje[]> {
+  return deps.viajes.listar({ soloEnCurso: true, limite: LIMITE_LISTADO });
+}
+
+// El operador cancela un viaje con motivo, indicando a pedido de quién (la
+// decisión del 05/11). La tabla de transiciones le permite cancelar desde
+// cualquier estado que no sea final, incluso en curso.
+export async function cancelarComoOperador(
+  deps: DependenciasViajes,
+  viajeId: string,
+  motivo: string,
+  aPedidoDe: 'pasajero' | 'chofer',
+): Promise<Viaje> {
+  return deps.viajes.cambiarEstado(viajeId, {
+    hacia: aPedidoDe === 'pasajero' ? 'cancelado_por_pasajero' : 'cancelado_por_chofer',
+    actor: 'operador',
+    fecha: deps.reloj.ahora(),
+    motivo,
+  });
+}
+
 // El pasajero cancela su propio viaje. Puede llegar al mismo tiempo que una
 // aceptación: el que bloquea el viaje primero gana, y los dos resultados
 // posibles están descritos en el ADR-004.

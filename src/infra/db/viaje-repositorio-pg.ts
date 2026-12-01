@@ -5,6 +5,7 @@ import {
   AsignarSinAceptar,
   FinalizarSinTarifa,
   ViajeNoEncontrado,
+  type FiltroViajes,
   type NuevoViaje,
   type ViajeRepositorio,
 } from '../../dominio/puertos/viajes.js';
@@ -170,6 +171,45 @@ export class ViajeRepositorioPg implements ViajeRepositorio {
   // finalizar llegan a la vez, el segundo espera, lo lee ya finalizado y la
   // tabla de transiciones lo rechaza. La tarifa final se guarda en el mismo
   // UPDATE que el estado, así no puede quedar uno sin el otro.
+  // Dos consultas en total, sin importar cuántos viajes vengan: los viajes y
+  // después todos sus historiales juntos (= ANY). Pedir el historial de a uno
+  // serían 50 consultas para 50 viajes (el problema "N+1").
+  async listar(filtro: FiltroViajes): Promise<Viaje[]> {
+    const condiciones: string[] = [];
+    const valores: unknown[] = [];
+    if (filtro.pasajeroId !== undefined) {
+      if (!esUuid(filtro.pasajeroId)) return [];
+      valores.push(filtro.pasajeroId);
+      condiciones.push(`pasajero_id = $${valores.length}`);
+    }
+    if (filtro.choferId !== undefined) {
+      if (!esUuid(filtro.choferId)) return [];
+      valores.push(filtro.choferId);
+      condiciones.push(`chofer_id = $${valores.length}`);
+    }
+    if (filtro.soloEnCurso) condiciones.push(`estado IN ('solicitado', 'asignado', 'chofer_en_camino', 'en_curso')`);
+    valores.push(filtro.limite);
+    const donde = condiciones.length > 0 ? `WHERE ${condiciones.join(' AND ')}` : '';
+
+    const { rows } = await this.pool.query<FilaViaje>(
+      `SELECT ${COLUMNAS} FROM viajes ${donde} ORDER BY creado_en DESC, id LIMIT $${valores.length}`,
+      valores,
+    );
+    if (rows.length === 0) return [];
+
+    const cambios = await this.pool.query<FilaCambio & { viaje_id: string }>(
+      `SELECT viaje_id, desde, hacia, actor, fecha, motivo FROM viaje_cambios
+       WHERE viaje_id = ANY($1) ORDER BY id`,
+      [rows.map((fila) => fila.id)],
+    );
+    return rows.map((fila) =>
+      aViaje(
+        fila,
+        cambios.rows.filter((cambio) => cambio.viaje_id === fila.id),
+      ),
+    );
+  }
+
   async finalizar(viajeId: string, tarifaFinal: Estimacion, fecha: Date): Promise<Viaje> {
     if (!esUuid(viajeId)) throw new ViajeNoEncontrado(viajeId);
 

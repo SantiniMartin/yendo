@@ -33,6 +33,17 @@ export interface ViajeRepositorio {
   // Finaliza el viaje con finalizarConTarifa() y guarda la tarifa final en el
   // mismo cambio (#27). Lanza ViajeNoEncontrado o TransicionInvalida.
   finalizar(viajeId: string, tarifaFinal: Estimacion, fecha: Date): Promise<Viaje>;
+  // Los viajes que cumplen el filtro, del más nuevo al más viejo, hasta
+  // `limite` (#27: historial del pasajero y del chofer, y panel del operador).
+  listar(filtro: FiltroViajes): Promise<Viaje[]>;
+}
+
+export interface FiltroViajes {
+  pasajeroId?: string;
+  choferId?: string;
+  // Solo los que todavía no terminaron: solicitados y activos.
+  soloEnCurso?: boolean;
+  limite: number;
 }
 
 export class ViajeNoEncontrado extends Error {

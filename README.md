@@ -64,6 +64,9 @@ Todas las rutas, salvo registro, login, `/health` y `/ready`, piden `Authorizati
 | GET | `/choferes/cercanos?lat=&lng=` | operador, admin | Choferes disponibles y libres cerca del punto, en el orden en que se les ofrecería el viaje (por franja de distancia y promedio, ver [Promedio y orden](#promedio-y-orden-de-las-ofertas)), con su promedio. Opcionales: `radioMetros` (3000, máximo 20000) y `limite` (10, máximo 50) |
 | POST | `/viajes/estimar` | pasajero | `{ "origen": {"lat", "lng"}, "destino": {...} }`. Cuánto costaría el viaje, sin pedirlo |
 | POST | `/viajes` | pasajero | Mismo cuerpo. Crea el viaje solicitado con su tarifa estimada (201). **Pide el encabezado `Idempotency-Key`** (ver [Idempotencia](#idempotencia)) |
+| GET | `/viajes/mios` | pasajero, chofer | Historial: sus últimos 50 viajes, del más nuevo al más viejo |
+| GET | `/viajes/activos` | operador, admin | Panel: los viajes que todavía no terminaron |
+| POST | `/viajes/:id/cancelar-operador` | operador, admin | `{ "motivo": "...", "aPedidoDe": "pasajero" \| "chofer" }`. Cancela desde cualquier estado no final, incluso en curso |
 | GET | `/viajes/:id` | Su pasajero, su chofer, operador, admin | Datos del viaje y su historial |
 | GET | `/viajes/:id/seguimiento` | Los mismos que pueden ver el viaje | Tiempo real con Server-Sent Events: estado y ubicación del chofer. Ver [Tiempo real](#tiempo-real) |
 | POST | `/viajes/:id/aceptar` | chofer habilitado y disponible | Se asigna el viaje. Si otro chofer ganó: 409 |
