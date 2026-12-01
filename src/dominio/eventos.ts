@@ -17,6 +17,10 @@ export type DatosEvento =
       datos: { viajeId: string; pasajeroId: string; origen: Punto; destino: Punto; tarifaEstimadaCentavos: number };
     }
   | { tipo: 'ViajeAsignado'; datos: { viajeId: string; pasajeroId: string; choferId: string } }
+  // El chofer salió a buscar al pasajero, y el pasajero subió (#21: los
+  // muestra el seguimiento en tiempo real).
+  | { tipo: 'ChoferEnCamino'; datos: { viajeId: string; pasajeroId: string; choferId: string } }
+  | { tipo: 'ViajeIniciado'; datos: { viajeId: string; pasajeroId: string; choferId: string } }
   | {
       tipo: 'ViajeCancelado';
       datos: {
@@ -77,8 +81,8 @@ export function eventoDeSolicitud(viaje: Viaje, fecha: Date): EventoNuevo {
 }
 
 // El evento que corresponde al último cambio del historial, o null si ese
-// cambio no tiene evento. Hoy son la asignación, la cancelación y el fin del
-// viaje; "en camino" y "en curso" se agregan cuando alguien los necesite (#21).
+// cambio no tiene evento. Todos los cambios tienen uno, salvo
+// "sin choferes disponibles", que todavía no lo usa nadie.
 export function eventoDeCambio(viaje: Viaje): EventoNuevo | null {
   const cambio = viaje.historial.at(-1);
   if (!cambio) return null;
@@ -86,6 +90,12 @@ export function eventoDeCambio(viaje: Viaje): EventoNuevo | null {
 
   if (cambio.hacia === 'asignado' && viaje.choferId) {
     return { tipo: 'ViajeAsignado', ocurridoEn: cambio.fecha, datos: { ...base, choferId: viaje.choferId } };
+  }
+  if (cambio.hacia === 'chofer_en_camino' && viaje.choferId) {
+    return { tipo: 'ChoferEnCamino', ocurridoEn: cambio.fecha, datos: { ...base, choferId: viaje.choferId } };
+  }
+  if (cambio.hacia === 'en_curso' && viaje.choferId) {
+    return { tipo: 'ViajeIniciado', ocurridoEn: cambio.fecha, datos: { ...base, choferId: viaje.choferId } };
   }
   if (cambio.hacia === 'finalizado' && viaje.choferId && viaje.tarifaFinal) {
     return {

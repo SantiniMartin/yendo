@@ -1,6 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import type { Evento, EventoNuevo } from '../../dominio/eventos.js';
-import { MAX_INTENTOS, type Outbox, type ResultadoDespacho } from '../../dominio/puertos/eventos.js';
+import {
+  LIMITE_EVENTOS_DEL_VIAJE,
+  MAX_INTENTOS,
+  type Outbox,
+  type ResultadoDespacho,
+} from '../../dominio/puertos/eventos.js';
 
 interface Guardado {
   evento: Evento;
@@ -50,6 +55,12 @@ export class OutboxMemoria implements Outbox {
       entregados++;
     }
     return { entregados };
+  }
+
+  async delViaje(viajeId: string, despuesDe: string | null): Promise<Evento[]> {
+    const delViaje = this.guardados.map((g) => g.evento).filter((e) => e.datos.viajeId === viajeId);
+    const posicion = delViaje.findIndex((e) => e.id === despuesDe);
+    return structuredClone(delViaje.slice(posicion + 1, posicion + 1 + LIMITE_EVENTOS_DEL_VIAJE));
   }
 
   // Para los tests: todos los eventos, entregados o no, en orden.

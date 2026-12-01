@@ -65,6 +65,7 @@ Todas las rutas, salvo registro, login, `/health` y `/ready`, piden `Authorizati
 | POST | `/viajes/estimar` | pasajero | `{ "origen": {"lat", "lng"}, "destino": {...} }`. Cuánto costaría el viaje, sin pedirlo |
 | POST | `/viajes` | pasajero | Mismo cuerpo. Crea el viaje solicitado con su tarifa estimada (201). **Pide el encabezado `Idempotency-Key`** (ver [Idempotencia](#idempotencia)) |
 | GET | `/viajes/:id` | Su pasajero, su chofer, operador, admin | Datos del viaje y su historial |
+| GET | `/viajes/:id/seguimiento` | Los mismos que pueden ver el viaje | Tiempo real con Server-Sent Events: estado y ubicación del chofer. Ver [Tiempo real](#tiempo-real) |
 | POST | `/viajes/:id/aceptar` | chofer habilitado y disponible | Se asigna el viaje. Si otro chofer ganó: 409 |
 | POST | `/viajes/:id/cancelar` | El pasajero del viaje | `{ "motivo": "..." }` |
 | POST | `/viajes/:id/en-camino` | El chofer del viaje | Sale a buscar al pasajero (`chofer_en_camino`) |
@@ -263,7 +264,9 @@ Cuando a un viaje le pasa algo, se publica un evento para que otras partes reacc
 | Evento | Cuándo | Quién reacciona hoy |
 |---|---|---|
 | `ViajeSolicitado` | Un pasajero pide un viaje | Nadie todavía (ofertas, #20) |
-| `ViajeAsignado` | Un chofer acepta | Aviso al pasajero (`viaje-aceptado`) |
+| `ViajeAsignado` | Un chofer acepta | Aviso al pasajero (`viaje-aceptado`) y seguimiento en tiempo real |
+| `ChoferEnCamino` | El chofer sale a buscar al pasajero | Seguimiento en tiempo real |
+| `ViajeIniciado` | El pasajero subió | Seguimiento en tiempo real |
 | `ViajeCancelado` | Alguien cancela | Aviso a la otra parte (`viaje-cancelado`, con el motivo) |
 | `ViajeFinalizado` | El chofer termina el viaje | Aviso al pasajero (`viaje-finalizado`) |
 | `CalificacionRegistrada` | Alguien califica un viaje (#25) | Nadie todavía (promedio del chofer, #26) |
@@ -298,6 +301,42 @@ curl -X POST localhost:3000/viajes -H 'Content-Type: application/json' -H 'Autho
 
 **Limitación conocida.** Si el servidor se cae después de crear el viaje pero antes de guardar la respuesta, la clave queda "en proceso". Pasado `PLAZO_EN_PROCESO_MS` (60 segundos) se supone que quien la tenía murió y otro pedido la retoma, y ahí el viaje se crearía de nuevo. Para evitarlo del todo, el viaje y la clave tendrían que guardarse en la misma transacción. Tampoco hay todavía una política de limpieza de claves viejas.
 
+## Tiempo real
+
+`GET /viajes/:id/seguimiento` mantiene la respuesta abierta y va mandando lo que le pasa al viaje, con **Server-Sent Events** (#21). Por qué SSE y no WebSockets: [ADR-013](docs/adr/0013-tiempo-real-con-sse.md).
+
+```bash
+# -N: que curl muestre cada mensaje apenas llega
+curl -N localhost:3000/viajes/<id>/seguimiento -H 'Authorization: Bearer <token del pasajero>'
+```
+
+```
+retry: 3000
+
+event: viaje
+data: {"id":"...","estado":"solicitado",...}         <- primero, el viaje completo
+
+id: 3f2a...
+event: estado
+data: {"tipo":"ViajeAsignado","estado":"asignado","choferId":"...",...}
+
+event: ubicacion
+data: {"lat":-34.6031,"lng":-58.3815,"registradaEn":"..."}
+
+: latido                                               <- cada 15 s, para que no se corte
+```
+
+| Qué | Cómo |
+|---|---|
+| Cambios de estado | Salen de la outbox (ADR-007), unos 500 ms después del cambio. Cada uno con su `id` |
+| Ubicación del chofer | Cada vez que la manda, solo a los que siguen un viaje de ese chofer. Sin `id` |
+| Reconexión | El navegador se reconecta solo a los 3 s y manda `Last-Event-ID`. El servidor le manda el viaje y los eventos que vinieron después de ese id. Ninguno se repite |
+| Fin | Cuando el viaje termina (finalizado o cancelado), manda el final y cierra |
+| Límite | 5 conexiones abiertas por usuario (429 `demasiadas_conexiones`) |
+| Apagado | Al apagar el servidor se cierran todas, y los clientes se reconectan |
+
+La calificación (`CalificacionRegistrada`) nunca sale por acá, porque es anónima.
+
 ## Cortes de red
 
 La aplicación tiene que seguir funcionando si a un pasajero o a un chofer se le corta internet. Lo que hace el servidor:
@@ -313,7 +352,7 @@ La aplicación tiene que seguir funcionando si a un pasajero o a un chofer se le
 | Ubicaciones muy viejas | Las de hace más de 15 minutos se descartan. La respuesta dice cuántas se guardaron y cuántas no |
 | Se cae la base | `/ready` responde 503 y el servidor se recupera solo cuando vuelve (ver Base de datos) |
 
-Lo que falta: el seguimiento en tiempo real con reconexión (SSE con `Last-Event-ID`, #21) y que el frontend reintente con espera creciente y la misma clave (#43).
+El seguimiento en tiempo real se reconecta solo y recupera lo que se perdió (ver [Tiempo real](#tiempo-real)). Falta que el frontend reintente con espera creciente y la misma clave (#43).
 
 ## Configuración
 

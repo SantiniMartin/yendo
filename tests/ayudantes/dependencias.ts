@@ -30,6 +30,7 @@ export function dependenciasDePrueba(): Dependencias & {
   notificador: NotificadorMemoria;
   outbox: OutboxMemoria;
 } {
+  // (El seguimiento en tiempo real sale de armarEventos, como en la app.)
   const reloj = new RelojFijo(new Date('2026-11-06T12:00:00Z'));
   const usuarios = new UsuarioRepositorioMemoria(reloj);
   const choferes = new ChoferRepositorioMemoria(usuarios);
@@ -46,8 +47,9 @@ export function dependenciasDePrueba(): Dependencias & {
     ubicaciones: new UbicacionRepositorioMemoria(choferes, viajes),
     calificaciones: new CalificacionRepositorioMemoria(outbox),
     ventanaCalificacionHoras: VENTANA_CALIFICACION_HORAS_POR_DEFECTO,
-    outbox,
     ...armarEventos({ outbox, deduplicador: new DeduplicadorMemoria(), notificador, reloj, registro }),
+    // Después de armarEventos: los tests usan la versión en memoria, con todos().
+    outbox,
     idempotencia: new IdempotenciaRepositorioMemoria(),
     contrasenas: new ContrasenasFalsas(),
     tokens: new TokensJwt(SECRETO_TESTS, DURACION_TOKEN_MINUTOS, reloj),

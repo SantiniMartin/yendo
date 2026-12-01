@@ -16,7 +16,8 @@ export function idempotente(nombre: string, deduplicador: Deduplicador, manejado
 
 // Avisa a las personas del viaje lo que pasó: al pasajero que un chofer lo
 // aceptó o que terminó, y a la otra parte cuando alguien cancela. El aviso
-// llega en tiempo real cuando exista el notificador por SSE (#21).
+// queda para avisos fuera de la pantalla del viaje (una notificación push). Lo
+// que se ve en vivo dentro del viaje lo manda el seguimiento por SSE (#21).
 export function notificarViajes(notificador: Notificador): Manejador {
   return async (evento) => {
     for (const notificacion of notificacionesDe(evento)) await notificador.notificar(notificacion);

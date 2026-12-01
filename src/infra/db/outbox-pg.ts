@@ -1,6 +1,12 @@
 import type { Pool, PoolClient } from 'pg';
 import type { Evento, EventoNuevo } from '../../dominio/eventos.js';
-import { MAX_INTENTOS, type Outbox, type ResultadoDespacho } from '../../dominio/puertos/eventos.js';
+import {
+  LIMITE_EVENTOS_DEL_VIAJE,
+  MAX_INTENTOS,
+  type Outbox,
+  type ResultadoDespacho,
+} from '../../dominio/puertos/eventos.js';
+import { esUuid } from './errores-pg.js';
 import { enTransaccion } from './transaccion.js';
 
 interface FilaEvento {
@@ -22,6 +28,24 @@ export async function insertarEvento(cliente: PoolClient, evento: EventoNuevo): 
 
 export class OutboxPg implements Outbox {
   constructor(private readonly pool: Pool) {}
+
+  // El id del evento es un uuid y no sirve para ordenar: el orden lo da la
+  // columna secuencia. "Después de X" es "con secuencia mayor que la de X". Si
+  // X no existe, la subconsulta da null, COALESCE la cambia por 0 y vienen todos.
+  // Usa el índice eventos_outbox_por_viaje (0010).
+  async delViaje(viajeId: string, despuesDe: string | null): Promise<Evento[]> {
+    const desde = despuesDe !== null && esUuid(despuesDe) ? despuesDe : null;
+    const { rows } = await this.pool.query<FilaEvento>(
+      `SELECT id, tipo, datos, ocurrido_en FROM eventos_outbox
+       WHERE datos->>'viajeId' = $1
+         AND secuencia > COALESCE(
+           (SELECT secuencia FROM eventos_outbox WHERE id = $2 AND datos->>'viajeId' = $1), 0)
+       ORDER BY secuencia
+       LIMIT $3`,
+      [viajeId, desde, LIMITE_EVENTOS_DEL_VIAJE],
+    );
+    return rows.map((fila) => ({ id: fila.id, tipo: fila.tipo, datos: fila.datos, ocurridoEn: fila.ocurrido_en }) as Evento);
+  }
 
   async despachar(
     limite: number,

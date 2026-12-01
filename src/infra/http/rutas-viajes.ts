@@ -25,7 +25,13 @@ import { responderError } from './errores.js';
 import { esquemaCalificacion, esquemaCancelacion, esquemaPedidoDeViaje } from './esquemas.js';
 import { idempotente, type DependenciasIdempotencia } from './idempotencia.js';
 import { calificacionPublica, estimacionPublica, viajePublico } from './respuestas.js';
+import type { Registro } from '../registro.js';
+import { abrirSse } from './sse.js';
 import { idDeRuta, sinConsulta } from './validacion.js';
+import type { Outbox } from '../../dominio/puertos/eventos.js';
+import type { UbicacionRepositorio } from '../../dominio/puertos/ubicaciones.js';
+import { esEstadoActivo, esEstadoFinal } from '../../dominio/viaje.js';
+import type { Seguidor, SeguimientoViajes } from '../tiempo-real/seguimiento.js';
 
 const SIN_PERMISO = 'No tenés permiso para esta operación';
 
@@ -37,7 +43,15 @@ function soloSi(regla: (solicitante: Solicitante) => boolean): RequestHandler {
 }
 
 export function rutasViajes(
-  deps: DependenciasAutenticacion & DependenciasViajes & DependenciasIdempotencia & DependenciasCalificaciones,
+  deps: DependenciasAutenticacion &
+    DependenciasViajes &
+    DependenciasIdempotencia &
+    DependenciasCalificaciones & {
+      outbox: Outbox;
+      ubicaciones: UbicacionRepositorio;
+      seguimiento: SeguimientoViajes;
+      registro: Registro;
+    },
 ): Router {
   const rutas = Router();
   rutas.use(autenticar(deps));
@@ -80,6 +94,55 @@ export function rutasViajes(
   // reintentos cuando se corta la conexión (ver idempotencia.ts).
   const conClaveOpcional = (operacion: (req: Request, res: Response) => Promise<RespuestaGuardada>) =>
     idempotente(deps, operacion, { obligatoria: false });
+
+  // Seguimiento en tiempo real con Server-Sent Events (#21). Lo pueden abrir
+  // los mismos que pueden ver el viaje. Manda, en este orden:
+  //
+  //   1. event: viaje      el viaje completo, como GET /viajes/:id
+  //   2. event: estado     los cambios que el cliente se perdió, si se
+  //                        reconecta con Last-Event-ID (lo manda el navegador solo)
+  //   3. event: estado     cada cambio nuevo, en vivo
+  //      event: ubicacion  dónde está el chofer, mientras el viaje está activo
+  //
+  // Cuando el viaje termina (finalizado o cancelado), se cierra.
+  rutas.get('/:id/seguimiento', async (req, res) => {
+    const solicitante = usuarioAutenticado(res);
+    const viajeId = idDeRuta(req);
+    const viaje = await deps.viajes.buscarPorId(viajeId);
+    if (!viaje || !puedeVerViaje(solicitante, viaje)) return responderError(res, 404, 'no_encontrado', 'No encontrado');
+    if (!deps.seguimiento.puedeConectar(solicitante.id)) {
+      return responderError(res, 429, 'demasiadas_conexiones', 'Tenés demasiados seguimientos abiertos a la vez');
+    }
+
+    let seguidor: Seguidor | null = null;
+    const canal = abrirSse(res, {
+      latidoMs: deps.seguimiento.opciones.latidoMs,
+      reintentoMs: deps.seguimiento.opciones.reintentoMs,
+      alCerrar: () => {
+        if (seguidor) deps.seguimiento.quitar(seguidor);
+      },
+    });
+    // Primero se registra y después se lee: lo que pase mientras tanto espera
+    // en el seguidor y no se pierde (ver SeguimientoViajes.agregar).
+    seguidor = deps.seguimiento.agregar({ viajeId, usuarioId: solicitante.id, choferId: viaje.choferId, canal });
+
+    try {
+      const actual = (await deps.viajes.buscarPorId(viajeId))!;
+      canal.enviar({ evento: 'viaje', datos: viajePublico(actual) });
+      if (esEstadoFinal(actual.estado)) return canal.cerrar();
+
+      const ultimoId = req.get('last-event-id') ?? null;
+      const perdidos = ultimoId ? await deps.outbox.delViaje(viajeId, ultimoId) : [];
+      const ubicacion =
+        actual.choferId && esEstadoActivo(actual.estado) ? await deps.ubicaciones.ultima(actual.choferId) : null;
+      deps.seguimiento.listo(seguidor, perdidos, ubicacion);
+    } catch (error) {
+      // La respuesta ya empezó: no se puede mandar un error con su código. Se
+      // corta, y el navegador se reconecta solo.
+      deps.registro.error({ err: error }, 'falló el seguimiento de un viaje');
+      canal.cerrar();
+    }
+  });
 
   rutas.post(
     '/:id/aceptar',

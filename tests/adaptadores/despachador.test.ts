@@ -97,6 +97,7 @@ describe('DespachadorOutbox', () => {
       despachar: async () => {
         throw new Error('connection refused');
       },
+      delViaje: async () => [],
     };
     const { despachador, lineas } = armar(rota);
 

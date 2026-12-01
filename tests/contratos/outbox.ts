@@ -183,5 +183,53 @@ export function probarContratoOutbox(nombre: string, crear: () => Promise<Reposi
     it('sin eventos pendientes no entrega nada', async () => {
       expect(await repos.outbox.despachar(10, async () => {}, ENTREGA)).toEqual({ entregados: 0 });
     });
+
+    describe('delViaje (#21: lo que se perdió el seguimiento)', () => {
+      // Un viaje con tres eventos (solicitado, asignado, en camino) y otro viaje
+      // aparte, para ver que no se mezclan.
+      async function dosViajes() {
+        const chofer = await choferListo();
+        const viaje = await repos.viajes.crear(pedido);
+        const otro = await repos.viajes.crear(pedido);
+        await repos.viajes.aceptar(viaje.id, chofer, FECHA);
+        await repos.viajes.cambiarEstado(viaje.id, { hacia: 'chofer_en_camino', actor: 'chofer', fecha: FECHA });
+        return { viaje, otro };
+      }
+
+      it('devuelve los eventos del viaje en orden, entregados o no', async () => {
+        const { viaje } = await dosViajes();
+        await entregarTodo(2);
+
+        const eventos = await repos.outbox.delViaje(viaje.id, null);
+
+        expect(eventos.map((e) => e.tipo)).toEqual(['ViajeSolicitado', 'ViajeAsignado', 'ChoferEnCamino']);
+        expect(eventos.every((e) => e.datos.viajeId === viaje.id)).toBe(true);
+      });
+
+      it('con despuesDe, solo los que vinieron después de ese', async () => {
+        const { viaje } = await dosViajes();
+        const [, asignado] = await repos.outbox.delViaje(viaje.id, null);
+
+        const despues = await repos.outbox.delViaje(viaje.id, asignado!.id);
+
+        expect(despues.map((e) => e.tipo)).toEqual(['ChoferEnCamino']);
+      });
+
+      it('con el id del último, no hay nada nuevo', async () => {
+        const { viaje } = await dosViajes();
+        const ultimo = (await repos.outbox.delViaje(viaje.id, null)).at(-1)!;
+
+        expect(await repos.outbox.delViaje(viaje.id, ultimo.id)).toEqual([]);
+      });
+
+      it('con un id que no existe o que es de otro viaje, los devuelve todos', async () => {
+        const { viaje, otro } = await dosViajes();
+        const [deOtro] = await repos.outbox.delViaje(otro.id, null);
+
+        expect(await repos.outbox.delViaje(viaje.id, '8d0c6c1e-2b9a-4f43-9a51-6f7f3c1d2e4b')).toHaveLength(3);
+        expect(await repos.outbox.delViaje(viaje.id, 'no-es-un-uuid')).toHaveLength(3);
+        expect(await repos.outbox.delViaje(viaje.id, deOtro!.id)).toHaveLength(3);
+      });
+    });
   });
 }
