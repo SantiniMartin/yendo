@@ -1,2 +1,4 @@
 node_modules/
 dist/
+# La caché de tsc -b: se genera sola al compilar.
+*.tsbuildinfo
