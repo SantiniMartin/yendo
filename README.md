@@ -1,24 +1,46 @@
-# Yendo APP
+# Yendo
 
-Backend de una plataforma de viajes: solicitudes, asignación de choferes y calificaciones.
+Yendo es una plataforma de viajes urbanos para Resistencia (Chaco), hecha para el TP final de Programación IV (UTN FRRe, Comisión 1, Grupo 6: Elias Morales y Martin Santini).
+Un pasajero pide un viaje con la tarifa estimada por el servidor, y los choferes disponibles compiten por aceptarlo sin que haya dos asignaciones.
+El pasajero sigue el viaje en tiempo real (Server-Sent Events), aunque se le corte la conexión, y al finalizar se calcula la tarifa final y se cobra con una saga.
+Pasajero y chofer se califican mutuamente, y el promedio del chofer ordena a los candidatos (variante F).
+Es un backend en TypeScript (Node 22, Express, PostgreSQL con PostGIS) con un frontend mínimo en React, Vite y Tailwind (`web/`).
 
 ## Requisitos
 
 - Node.js 22.13 o superior
 - Docker con Docker Compose
 
-## Cómo levantarlo
+## Cómo levantarlo (clon limpio, enunciado 2.4)
 
 ```bash
 npm ci
-cp .env.example .env
+cp .env.example .env          # no hace falta tocar nada
 docker compose up -d --wait   # PostgreSQL + PostGIS en el puerto 54320
-npm run setup                 # crea el esquema (aplica las migraciones)
-npm run seed                  # carga los usuarios de prueba
-npm run dev
+npm run setup                 # crea el esquema (base de desarrollo y de tests) y carga los datos de prueba
+npm test                      # todos los tests: unidad e integración contra PostgreSQL
+npm run dev                   # el servidor, en http://localhost:3000
+npm run demo                  # en otra terminal: la colección de requests de la demo (scripts/demo.ts)
 ```
 
 El contenedor usa el puerto 54320 y no el 5432 para no chocar con un PostgreSQL instalado en la máquina. Se cambia con `POSTGRES_PORT` en `.env` (y hay que cambiar también las URLs de conexión).
+
+La demo recorre un viaje completo con los usuarios de prueba (login, estimación, pedido con Idempotency-Key, aceptación, ubicaciones, finalización, cobro y calificaciones) y muestra cada pedido con su respuesta. Se puede correr varias veces: al empezar, el operador cancela lo que haya quedado abierto. El frontend se levanta aparte (ver [Frontend](#frontend)).
+
+## Exención (grupo de dos)
+
+Por ser un grupo de dos, nos eximimos de **un** requisito de 6.5: **las ofertas a choferes con tiempo límite de aceptación** (#20). Justificación: es el requisito con más partes nuevas (temporizadores en el servidor, reintento con el siguiente candidato, estado `sin_choferes_disponibles`), y priorizamos los de 6.3 y 6.6, que no admiten exención. Hoy los choferes ven los viajes que esperan chofer (`GET /viajes/solicitados`) y la carrera por aceptarlos la resuelve el ADR-004.
+
+## Documentación
+
+| Documento | Qué tiene |
+|---|---|
+| [docs/api.md](docs/api.md) | Todos los endpoints, con sus códigos de respuesta y errores |
+| [docs/modelo.md](docs/modelo.md) | El modelo de dominio: entidades, invariantes y estados, con un diagrama |
+| [docs/viajes.md](docs/viajes.md) | Cómo funcionan los viajes por dentro y las reglas para no romper la aceptación |
+| [docs/mediciones.md](docs/mediciones.md) | El informe de medición de la tarea pesada y de la carrera principal |
+| [docs/ataque.md](docs/ataque.md) | Por qué no hay bitácora de ataque, y cómo se cubre lo que pedía |
+| [docs/adr/](docs/adr/) | Las decisiones de arquitectura: 001 módulos, 002 persistencia, 003 autenticación, 004 aceptación sin doble asignación, 005 tarea pesada, 006 búsqueda de cercanos, 007 eventos con outbox, 009 promedio y orden de candidatos, 010 saga del cobro, 013 tiempo real con SSE |
 
 ### Usuarios de prueba
 
@@ -484,7 +506,7 @@ Para borrar todos los datos y empezar de cero:
 ```bash
 docker compose down -v
 docker compose up -d --wait
-npm run setup && npm run seed
+npm run setup
 ```
 
 ## Tests

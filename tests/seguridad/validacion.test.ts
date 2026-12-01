@@ -152,3 +152,38 @@ describe('encabezados relevantes', () => {
     expect(respuesta.headers['x-request-id']).toMatch(/^[0-9a-f-]{36}$/);
   });
 });
+
+describe('escalada de rol y prototype pollution en el registro', () => {
+  const persona = { email: 'nuevo@yendo.test', nombre: 'Nuevo', contrasena: 'una-contrasena-larga' };
+
+  it.each(['admin', 'operador'])('nadie se registra como %s por la API: 400', async (rol) => {
+    const { app } = appDePrueba();
+
+    const respuesta = await request(app).post('/auth/registro').send({ ...persona, rol });
+
+    expect(respuesta.status).toBe(400);
+  });
+
+  it('un __proto__ en el cuerpo se rechaza y no le cambia el rol a nadie', async () => {
+    const { app, deps } = appDePrueba();
+    // Escrito como texto: un objeto literal con __proto__ cambiaría su prototipo
+    // en vez de mandar el campo.
+    const cuerpo = `{"email":"nuevo@yendo.test","nombre":"Nuevo","contrasena":"una-contrasena-larga","rol":"pasajero","__proto__":{"rol":"admin"}}`;
+
+    const respuesta = await request(app).post('/auth/registro').set('Content-Type', 'application/json').send(cuerpo);
+
+    expect(respuesta.status).toBe(400);
+    expect(await deps.usuarios.buscarPorEmail('nuevo@yendo.test')).toBeNull();
+    expect(({} as { rol?: string }).rol).toBeUndefined();
+  });
+
+  it('un campo rol de más en un registro de pasajero no lo hace admin', async () => {
+    const { app } = appDePrueba();
+
+    const respuesta = await request(app)
+      .post('/auth/registro')
+      .send({ ...persona, rol: 'pasajero', esAdmin: true });
+
+    expect(respuesta.status).toBe(400);
+  });
+});
