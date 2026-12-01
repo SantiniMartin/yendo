@@ -52,6 +52,22 @@ describe('historial y panel del operador', () => {
     });
   });
 
+  describe('GET /viajes/solicitados', () => {
+    it('el chofer ve los que esperan chofer; los aceptados ya no', async () => {
+      const otro = await contexto.crearViaje(otroPasajero);
+      await post(`/viajes/${otro.id}/aceptar`, chofer);
+
+      const respuesta = await get('/viajes/solicitados', chofer);
+
+      expect(respuesta.status).toBe(200);
+      expect(ids(respuesta)).toEqual([viaje.id]);
+    });
+
+    it('un pasajero no los ve: 403', async () => {
+      expect((await get('/viajes/solicitados', pasajero)).status).toBe(403);
+    });
+  });
+
   describe('GET /viajes/activos', () => {
     it('el operador ve los viajes que no terminaron', async () => {
       const cancelado = await contexto.crearViaje(otroPasajero);

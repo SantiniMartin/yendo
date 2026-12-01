@@ -65,6 +65,7 @@ Todas las rutas, salvo registro, login, `/health` y `/ready`, piden `Authorizati
 | POST | `/viajes/estimar` | pasajero | `{ "origen": {"lat", "lng"}, "destino": {...} }`. Cuánto costaría el viaje, sin pedirlo |
 | POST | `/viajes` | pasajero | Mismo cuerpo. Crea el viaje solicitado con su tarifa estimada (201). **Pide el encabezado `Idempotency-Key`** (ver [Idempotencia](#idempotencia)) |
 | GET | `/viajes/mios` | pasajero, chofer | Historial: sus últimos 50 viajes, del más nuevo al más viejo |
+| GET | `/viajes/solicitados` | chofer | Los viajes que esperan chofer (20 como máximo), hasta que existan las ofertas (#20) |
 | GET | `/viajes/activos` | operador, admin | Panel: los viajes que todavía no terminaron |
 | POST | `/viajes/:id/cancelar-operador` | operador, admin | `{ "motivo": "...", "aPedidoDe": "pasajero" \| "chofer" }`. Cancela desde cualquier estado no final, incluso en curso |
 | GET | `/viajes/:id` | Su pasajero, su chofer, operador, admin | Datos del viaje y su historial |

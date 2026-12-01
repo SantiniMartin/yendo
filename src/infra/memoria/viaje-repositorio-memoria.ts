@@ -92,7 +92,8 @@ export class ViajeRepositorioMemoria implements ViajeRepositorio {
         (v) =>
           (filtro.pasajeroId === undefined || v.pasajeroId === filtro.pasajeroId) &&
           (filtro.choferId === undefined || v.choferId === filtro.choferId) &&
-          (!filtro.soloEnCurso || !esEstadoFinal(v.estado)),
+          (!filtro.soloEnCurso || !esEstadoFinal(v.estado)) &&
+          (!filtro.soloSolicitados || v.estado === 'solicitado'),
       )
       .slice(0, filtro.limite)
       .map((v) => structuredClone(v));

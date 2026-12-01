@@ -43,6 +43,8 @@ export interface FiltroViajes {
   choferId?: string;
   // Solo los que todavía no terminaron: solicitados y activos.
   soloEnCurso?: boolean;
+  // Solo los que esperan chofer.
+  soloSolicitados?: boolean;
   limite: number;
 }
 

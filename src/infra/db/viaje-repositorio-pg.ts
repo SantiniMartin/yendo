@@ -188,6 +188,7 @@ export class ViajeRepositorioPg implements ViajeRepositorio {
       condiciones.push(`chofer_id = $${valores.length}`);
     }
     if (filtro.soloEnCurso) condiciones.push(`estado IN ('solicitado', 'asignado', 'chofer_en_camino', 'en_curso')`);
+    if (filtro.soloSolicitados) condiciones.push(`estado = 'solicitado'`);
     valores.push(filtro.limite);
     const donde = condiciones.length > 0 ? `WHERE ${condiciones.join(' AND ')}` : '';
 

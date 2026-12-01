@@ -22,6 +22,7 @@ import {
   estimarViaje,
   finalizarViaje,
   historialDe,
+  viajesSolicitados,
   viajesEnCurso,
   solicitarViaje,
   type DependenciasViajes,
@@ -101,6 +102,14 @@ export function rutasViajes(
     const rol = solicitante.rol === 'pasajero' ? 'pasajero' : 'chofer';
     const viajes = await historialDe(deps, { id: solicitante.id, rol });
     res.json({ viajes: viajes.map(viajePublico) });
+  });
+
+  // Los viajes que esperan chofer (hasta que existan las ofertas, #20). Los ve
+  // cualquier chofer; aceptarlo sigue pasando por la carrera de siempre.
+  rutas.get('/solicitados', async (_req, res) => {
+    if (!puedeAceptarViajes(usuarioAutenticado(res))) return responderError(res, 403, 'sin_permiso', SIN_PERMISO);
+
+    res.json({ viajes: (await viajesSolicitados(deps)).map(viajePublico) });
   });
 
   // Panel del operador (#27): los viajes que todavía no terminaron.

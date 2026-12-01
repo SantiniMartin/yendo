@@ -66,6 +66,13 @@ export async function viajesEnCurso(deps: DependenciasViajes): Promise<Viaje[]> 
   return deps.viajes.listar({ soloEnCurso: true, limite: LIMITE_LISTADO });
 }
 
+// Los viajes que esperan chofer, del más nuevo al más viejo. Es lo que ve el
+// chofer para elegir cuál aceptar mientras no existan las ofertas (#20), que
+// le van a mostrar solo los cercanos y por un tiempo limitado.
+export async function viajesSolicitados(deps: DependenciasViajes): Promise<Viaje[]> {
+  return deps.viajes.listar({ soloSolicitados: true, limite: 20 });
+}
+
 // El operador cancela un viaje con motivo, indicando a pedido de quién (la
 // decisión del 05/11). La tabla de transiciones le permite cancelar desde
 // cualquier estado que no sea final, incluso en curso.
