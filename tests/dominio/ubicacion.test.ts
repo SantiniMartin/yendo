@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ChoferNoEncontrado } from '../../src/dominio/autenticacion.js';
 import { buscarChoferesCercanos, registrarUbicacion } from '../../src/dominio/operaciones-ubicacion.js';
+import { CANDIDATOS_A_ORDENAR } from '../../src/dominio/promedio.js';
 import type { UbicacionRepositorio } from '../../src/dominio/puertos/ubicaciones.js';
 import { ANTIGUEDAD_MAXIMA_UBICACION_MS, type CriterioCercanos } from '../../src/dominio/ubicacion.js';
 import { dependenciasDePrueba } from '../ayudantes/dependencias.js';
@@ -21,7 +22,7 @@ describe('registrarUbicacion', () => {
 });
 
 describe('buscarChoferesCercanos', () => {
-  it('le pide al repositorio solo las ubicaciones de los últimos dos minutos', async () => {
+  it('le pide al repositorio las ubicaciones de los últimos dos minutos, y candidatos de sobra para ordenar', async () => {
     const deps = dependenciasDePrueba();
     let pedido: CriterioCercanos | undefined;
     const ubicaciones: UbicacionRepositorio = {
@@ -39,7 +40,9 @@ describe('buscarChoferesCercanos', () => {
     expect(pedido).toEqual({
       punto: OBELISCO,
       radioMetros: 1500,
-      limite: 5,
+      // Trae más de los 5 pedidos: el orden por promedio (#26) se aplica
+      // antes de cortar.
+      limite: CANDIDATOS_A_ORDENAR,
       desde: new Date(deps.reloj.ahora().getTime() - ANTIGUEDAD_MAXIMA_UBICACION_MS),
     });
   });

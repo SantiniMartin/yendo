@@ -131,12 +131,17 @@ describe('ubicaciones por HTTP', () => {
           ...alNorte(0.0045),
           registradaEn: contexto.deps.reloj.ahora().toISOString(),
           distanciaMetros: 500,
+          // Sin calificaciones todavía (#26).
+          promedio: null,
+          cantidadCalificaciones: 0,
         },
         {
           choferId: chofer.usuario.id,
           ...alNorte(0.009),
           registradaEn: contexto.deps.reloj.ahora().toISOString(),
           distanciaMetros: 1001,
+          promedio: null,
+          cantidadCalificaciones: 0,
         },
       ]);
     });

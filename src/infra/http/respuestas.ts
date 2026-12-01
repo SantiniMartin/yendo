@@ -1,5 +1,6 @@
 import type { Calificacion } from '../../dominio/calificacion.js';
 import type { Chofer } from '../../dominio/chofer.js';
+import { promedio, type Candidato } from '../../dominio/promedio.js';
 import type { Usuario } from '../../dominio/usuario.js';
 import { explicarDiferencia, type Estimacion } from '../../dominio/tarifa.js';
 import type { ChoferCercano, UbicacionRegistrada } from '../../dominio/ubicacion.js';
@@ -71,9 +72,18 @@ export function ubicacionPublica(ubicacion: UbicacionRegistrada) {
   };
 }
 
-// En metros enteros: los decimales no le dicen nada a nadie.
-export function choferCercanoPublico(cercano: ChoferCercano) {
-  return { ...ubicacionPublica(cercano), distanciaMetros: Math.round(cercano.distanciaMetros) };
+// En metros enteros: los decimales no le dicen nada a nadie. El promedio va
+// con dos decimales y con cuántas calificaciones lo forman; nunca quién las
+// puso. Solo lo ve el personal (GET /choferes/cercanos), ver Anonimato en el
+// README.
+export function choferCercanoPublico(cercano: Candidato<ChoferCercano>) {
+  const valor = promedio(cercano.calificaciones);
+  return {
+    ...ubicacionPublica(cercano),
+    distanciaMetros: Math.round(cercano.distanciaMetros),
+    promedio: valor === null ? null : Math.round(valor * 100) / 100,
+    cantidadCalificaciones: cercano.calificaciones.cantidad,
+  };
 }
 
 // Sin los ids de quién califica ni de quién es calificado: el que pidió ya
