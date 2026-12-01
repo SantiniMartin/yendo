@@ -5,6 +5,7 @@ import {
   AsignarSinAceptar,
   FinalizarSinTarifa,
   ViajeNoEncontrado,
+  type FiltroViajes,
   type NuevoViaje,
   type ViajeRepositorio,
 } from '../../dominio/puertos/viajes.js';
@@ -13,6 +14,7 @@ import {
   cambiarEstado,
   crearViaje,
   esEstadoActivo,
+  esEstadoFinal,
   finalizarConTarifa,
   type PedidoDeCambio,
   type Viaje,
@@ -80,6 +82,21 @@ export class ViajeRepositorioMemoria implements ViajeRepositorio {
     const finalizado = finalizarConTarifa(viaje, tarifaFinal, new Date(fecha));
     this.guardar(finalizado);
     return structuredClone(finalizado);
+  }
+
+  // El Map recuerda el orden en que se crearon: al revés, del más nuevo al más viejo.
+  async listar(filtro: FiltroViajes): Promise<Viaje[]> {
+    return [...this.porId.values()]
+      .reverse()
+      .filter(
+        (v) =>
+          (filtro.pasajeroId === undefined || v.pasajeroId === filtro.pasajeroId) &&
+          (filtro.choferId === undefined || v.choferId === filtro.choferId) &&
+          (!filtro.soloEnCurso || !esEstadoFinal(v.estado)) &&
+          (!filtro.soloSolicitados || v.estado === 'solicitado'),
+      )
+      .slice(0, filtro.limite)
+      .map((v) => structuredClone(v));
   }
 
   // No es parte del puerto: lo usa UbicacionRepositorioMemoria para dejar

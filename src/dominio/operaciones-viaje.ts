@@ -6,7 +6,9 @@
 
 import { ChoferNoEncontrado } from './autenticacion.js';
 import type { Chofer } from './chofer.js';
+import { PagoPendiente } from './cobro.js';
 import type { ChoferRepositorio } from './puertos/choferes.js';
+import type { CobroRepositorio } from './puertos/cobros.js';
 import type { Distancias, Punto } from './puertos/distancias.js';
 import type { Reloj } from './puertos/reloj.js';
 import type { UbicacionRepositorio } from './puertos/ubicaciones.js';
@@ -23,6 +25,8 @@ export interface DependenciasViajes {
   viajes: ViajeRepositorio;
   choferes: ChoferRepositorio;
   ubicaciones: UbicacionRepositorio;
+  // Para no dejar pedir un viaje a quien debe otro (compensación de la saga, #27).
+  cobros: CobroRepositorio;
   reloj: Reloj;
   distancias: Distancias;
   parametrosTarifa: ParametrosTarifa;
@@ -42,6 +46,48 @@ export async function cambiarDisponibilidad(
 // le pasa la hora del servidor.
 export async function aceptarViaje(deps: DependenciasViajes, choferId: string, viajeId: string): Promise<Viaje> {
   return deps.viajes.aceptar(viajeId, choferId, deps.reloj.ahora());
+}
+
+// Cuántos viajes devuelve como mucho el historial o el panel.
+export const LIMITE_LISTADO = 50;
+
+// El historial de quien pide (#27): el pasajero ve los viajes que pidió y el
+// chofer los que llevó. Nadie ve los de otro.
+export async function historialDe(
+  deps: DependenciasViajes,
+  usuario: { id: string; rol: 'pasajero' | 'chofer' },
+): Promise<Viaje[]> {
+  const filtro = usuario.rol === 'pasajero' ? { pasajeroId: usuario.id } : { choferId: usuario.id };
+  return deps.viajes.listar({ ...filtro, limite: LIMITE_LISTADO });
+}
+
+// El panel del operador (#27): los viajes que todavía no terminaron.
+export async function viajesEnCurso(deps: DependenciasViajes): Promise<Viaje[]> {
+  return deps.viajes.listar({ soloEnCurso: true, limite: LIMITE_LISTADO });
+}
+
+// Los viajes que esperan chofer, del más nuevo al más viejo. Es lo que ve el
+// chofer para elegir cuál aceptar mientras no existan las ofertas (#20), que
+// le van a mostrar solo los cercanos y por un tiempo limitado.
+export async function viajesSolicitados(deps: DependenciasViajes): Promise<Viaje[]> {
+  return deps.viajes.listar({ soloSolicitados: true, limite: 20 });
+}
+
+// El operador cancela un viaje con motivo, indicando a pedido de quién (la
+// decisión del 05/11). La tabla de transiciones le permite cancelar desde
+// cualquier estado que no sea final, incluso en curso.
+export async function cancelarComoOperador(
+  deps: DependenciasViajes,
+  viajeId: string,
+  motivo: string,
+  aPedidoDe: 'pasajero' | 'chofer',
+): Promise<Viaje> {
+  return deps.viajes.cambiarEstado(viajeId, {
+    hacia: aPedidoDe === 'pasajero' ? 'cancelado_por_pasajero' : 'cancelado_por_chofer',
+    actor: 'operador',
+    fecha: deps.reloj.ahora(),
+    motivo,
+  });
 }
 
 // El pasajero cancela su propio viaje. Puede llegar al mismo tiempo que una
@@ -82,6 +128,10 @@ export async function solicitarViaje(
   origen: Punto,
   destino: Punto,
 ): Promise<Viaje> {
+  // Compensación de la saga del cobro (saga-cobro.ts): si el cobro de un viaje
+  // anterior se rechazó, primero tiene que pagarlo.
+  if (await deps.cobros.tienePagoPendiente(pasajeroId)) throw new PagoPendiente();
+
   const estimacion = await estimarViaje(deps, origen, destino);
   return deps.viajes.crear({ pasajeroId, origen, destino, estimacion, solicitadoEn: deps.reloj.ahora() });
 }

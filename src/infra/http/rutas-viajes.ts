@@ -2,29 +2,41 @@ import { Router, type Request, type RequestHandler, type Response } from 'expres
 import type { DependenciasAutenticacion } from '../../dominio/autenticacion.js';
 import type { RespuestaGuardada } from '../../dominio/puertos/idempotencia.js';
 import { calificarViaje, type DependenciasCalificaciones } from '../../dominio/operaciones-calificacion.js';
+import { pagarViaje, type DependenciasCobro } from '../../dominio/saga-cobro.js';
 import {
   puedeAceptarViajes,
+  puedeAtenderViajes,
   puedeCalificar,
   puedeCancelarComoPasajero,
   puedeConducirViajes,
   puedePedirViajes,
   puedeVerViaje,
+  tieneHistorial,
   type Solicitante,
 } from '../../dominio/autorizacion.js';
 import {
   aceptarViaje,
   avanzarViaje,
+  cancelarComoOperador,
   cancelarComoPasajero,
   estimarViaje,
   finalizarViaje,
+  historialDe,
+  viajesSolicitados,
+  viajesEnCurso,
   solicitarViaje,
   type DependenciasViajes,
 } from '../../dominio/operaciones-viaje.js';
 import { autenticar, usuarioAutenticado } from './autenticacion.js';
 import { responderError } from './errores.js';
-import { esquemaCalificacion, esquemaCancelacion, esquemaPedidoDeViaje } from './esquemas.js';
+import {
+  esquemaCalificacion,
+  esquemaCancelacion,
+  esquemaCancelacionOperador,
+  esquemaPedidoDeViaje,
+} from './esquemas.js';
 import { idempotente, type DependenciasIdempotencia } from './idempotencia.js';
-import { calificacionPublica, estimacionPublica, viajePublico } from './respuestas.js';
+import { calificacionPublica, cobroPublico, estimacionPublica, viajePublico } from './respuestas.js';
 import type { Registro } from '../registro.js';
 import { abrirSse } from './sse.js';
 import { idDeRuta, sinConsulta } from './validacion.js';
@@ -46,7 +58,8 @@ export function rutasViajes(
   deps: DependenciasAutenticacion &
     DependenciasViajes &
     DependenciasIdempotencia &
-    DependenciasCalificaciones & {
+    DependenciasCalificaciones &
+    DependenciasCobro & {
       outbox: Outbox;
       ubicaciones: UbicacionRepositorio;
       seguimiento: SeguimientoViajes;
@@ -80,6 +93,32 @@ export function rutasViajes(
     }),
   );
 
+  // Historial (#27): los viajes de quien pide, del más nuevo al más viejo.
+  // Van antes de '/:id': si no, Express tomaría "mios" como un id.
+  rutas.get('/mios', async (_req, res) => {
+    const solicitante = usuarioAutenticado(res);
+    if (!tieneHistorial(solicitante)) return responderError(res, 403, 'sin_permiso', SIN_PERMISO);
+
+    const rol = solicitante.rol === 'pasajero' ? 'pasajero' : 'chofer';
+    const viajes = await historialDe(deps, { id: solicitante.id, rol });
+    res.json({ viajes: viajes.map(viajePublico) });
+  });
+
+  // Los viajes que esperan chofer (hasta que existan las ofertas, #20). Los ve
+  // cualquier chofer; aceptarlo sigue pasando por la carrera de siempre.
+  rutas.get('/solicitados', async (_req, res) => {
+    if (!puedeAceptarViajes(usuarioAutenticado(res))) return responderError(res, 403, 'sin_permiso', SIN_PERMISO);
+
+    res.json({ viajes: (await viajesSolicitados(deps)).map(viajePublico) });
+  });
+
+  // Panel del operador (#27): los viajes que todavía no terminaron.
+  rutas.get('/activos', async (_req, res) => {
+    if (!puedeAtenderViajes(usuarioAutenticado(res))) return responderError(res, 403, 'sin_permiso', SIN_PERMISO);
+
+    res.json({ viajes: (await viajesEnCurso(deps)).map(viajePublico) });
+  });
+
   rutas.get('/:id', async (req, res) => {
     // A diferencia de /usuarios/:id, hay que buscar el viaje para saber de
     // quién es. Uno ajeno da la misma respuesta que uno que no existe.
@@ -87,7 +126,9 @@ export function rutasViajes(
     if (!viaje || !puedeVerViaje(usuarioAutenticado(res), viaje)) {
       return responderError(res, 404, 'no_encontrado', 'No encontrado');
     }
-    res.json(viajePublico(viaje));
+    // Con el estado del cobro, si ya se intentó cobrar (#27).
+    const cobro = await deps.cobros.buscarPorViaje(viaje.id);
+    res.json({ ...viajePublico(viaje), cobro: cobro && cobroPublico(cobro) });
   });
 
   // Las rutas que cambian un viaje aceptan Idempotency-Key opcional, para los
@@ -153,6 +194,14 @@ export function rutasViajes(
     })),
   );
 
+  // El operador cancela con motivo y a pedido de quién (#27).
+  rutas.post('/:id/cancelar-operador', async (req, res) => {
+    if (!puedeAtenderViajes(usuarioAutenticado(res))) return responderError(res, 403, 'sin_permiso', SIN_PERMISO);
+
+    const { motivo, aPedidoDe } = esquemaCancelacionOperador.parse(req.body);
+    res.json(viajePublico(await cancelarComoOperador(deps, idDeRuta(req), motivo, aPedidoDe)));
+  });
+
   rutas.post('/:id/cancelar', async (req, res) => {
     const solicitante = usuarioAutenticado(res);
     if (!puedeCancelarComoPasajero(solicitante)) return responderError(res, 403, 'sin_permiso', SIN_PERMISO);
@@ -203,6 +252,18 @@ export function rutasViajes(
       const calificacion = await calificarViaje(deps, usuarioAutenticado(res).id, idDeRuta(req), puntaje);
       return { estado: 201, cuerpo: calificacionPublica(calificacion) };
     }),
+  );
+
+  // El pasajero paga un viaje cuyo cobro se rechazó (la salida de la
+  // compensación de la saga, #27). Con Idempotency-Key, un reintento después de
+  // un corte recibe la misma respuesta.
+  rutas.post(
+    '/:id/pagar',
+    soloSi(puedePedirViajes),
+    conClaveOpcional(async (req, res) => ({
+      estado: 200,
+      cuerpo: await pagarViaje(deps, usuarioAutenticado(res).id, idDeRuta(req)),
+    })),
   );
 
   return rutas;

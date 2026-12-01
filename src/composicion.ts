@@ -2,6 +2,8 @@ import pg from 'pg';
 import type { DependenciasAutenticacion } from './dominio/autenticacion.js';
 import { VENTANA_CALIFICACION_HORAS_POR_DEFECTO } from './dominio/calificacion.js';
 import type { CalificacionRepositorio } from './dominio/puertos/calificaciones.js';
+import type { CobroRepositorio } from './dominio/puertos/cobros.js';
+import { cobrarAlFinalizar, liquidarAlChofer } from './dominio/saga-cobro.js';
 import type { Distancias } from './dominio/puertos/distancias.js';
 import type { Deduplicador, Outbox } from './dominio/puertos/eventos.js';
 import type { IdempotenciaRepositorio } from './dominio/puertos/idempotencia.js';
@@ -14,6 +16,7 @@ import type { ViajeRepositorio } from './dominio/puertos/viajes.js';
 import { idempotente, notificarViajes } from './dominio/suscriptores.js';
 import { CalificacionRepositorioPg } from './infra/db/calificacion-repositorio-pg.js';
 import { ChoferRepositorioPg } from './infra/db/chofer-repositorio-pg.js';
+import { CobroRepositorioPg } from './infra/db/cobro-repositorio-pg.js';
 import { DeduplicadorPg } from './infra/db/deduplicador-pg.js';
 import { migracionesPendientes } from './infra/db/migrar.js';
 import { OutboxPg } from './infra/db/outbox-pg.js';
@@ -27,6 +30,7 @@ import { PublicadorEventosMemoria } from './infra/eventos/publicador-memoria.js'
 import { DistanciasLineaRecta } from './infra/externos/distancias-linea-recta.js';
 import { CalificacionRepositorioMemoria } from './infra/memoria/calificacion-repositorio-memoria.js';
 import { ChoferRepositorioMemoria } from './infra/memoria/chofer-repositorio-memoria.js';
+import { CobroRepositorioMemoria } from './infra/memoria/cobro-repositorio-memoria.js';
 import { DeduplicadorMemoria } from './infra/memoria/deduplicador-memoria.js';
 import { IdempotenciaRepositorioMemoria } from './infra/memoria/idempotencia-repositorio-memoria.js';
 import { NotificadorMemoria } from './infra/memoria/notificador-memoria.js';
@@ -58,6 +62,8 @@ export interface Dependencias extends DependenciasAutenticacion {
   ventanaCalificacionHoras: number;
   notificador: Notificador;
   pagos: Pagos;
+  // Los cobros y las liquidaciones de la saga del cierre del viaje (#27).
+  cobros: CobroRepositorio;
   distancias: Distancias;
   // Los eventos (#41, ADR-007): dónde se suscriben los consumidores y el
   // proceso que los entrega. servidor.ts lo arranca y cerrar() lo frena.
@@ -113,6 +119,8 @@ export function armarEventos(partes: {
   outbox: Outbox;
   deduplicador: Deduplicador;
   notificador: Notificador;
+  pagos: Pagos;
+  cobros: CobroRepositorio;
   reloj: Reloj;
   registro: Registro;
 }): { eventos: PublicadorEventosMemoria; despachador: DespachadorOutbox; outbox: Outbox; seguimiento: SeguimientoViajes } {
@@ -121,6 +129,10 @@ export function armarEventos(partes: {
   eventos.suscribir('*', idempotente('notificaciones', partes.deduplicador, notificarViajes(partes.notificador)));
   // El seguimiento no pasa por el deduplicador: si un evento le llega dos
   // veces, él mismo no lo repite (recuerda los ids que mandó a cada conexión).
+  // La saga del cierre del viaje (#27, ADR-010): cobrar y, si se aprueba,
+  // liquidar. Cada paso con su nombre en el deduplicador.
+  eventos.suscribir('ViajeFinalizado', idempotente('cobros', partes.deduplicador, cobrarAlFinalizar(partes)));
+  eventos.suscribir('CobroAprobado', idempotente('liquidaciones', partes.deduplicador, liquidarAlChofer(partes)));
   const seguimiento = new SeguimientoViajes();
   eventos.suscribir('*', async (evento) => seguimiento.alEvento(evento));
   const despachador = new DespachadorOutbox(partes.outbox, eventos, partes.reloj, partes.registro);
@@ -134,10 +146,11 @@ export function crearDependencias(opciones: OpcionesComposicion): Dependencias {
   // Por ahora no hay notificador real (llega con #21) ni proveedor de pagos
   // (el cobro es simulado): los dos modos usan los mismos.
   const notificador = new NotificadorMemoria();
+  const pagos = new PagosSimulados();
   const comunes = {
     reloj,
     notificador,
-    pagos: new PagosSimulados(),
+    pagos,
     distancias: new DistanciasLineaRecta(),
     registro,
     parametrosTarifa: opciones.tarifa ?? PARAMETROS_TARIFA_POR_DEFECTO,
@@ -150,10 +163,13 @@ export function crearDependencias(opciones: OpcionesComposicion): Dependencias {
     const usuarios = new UsuarioRepositorioMemoria(reloj);
     const choferes = new ChoferRepositorioMemoria(usuarios);
     const outbox = new OutboxMemoria();
+    const cobros = new CobroRepositorioMemoria(outbox);
     const { eventos, despachador, seguimiento } = armarEventos({
       outbox,
       deduplicador: new DeduplicadorMemoria(),
       notificador,
+      pagos,
+      cobros,
       reloj,
       registro,
     });
@@ -165,6 +181,7 @@ export function crearDependencias(opciones: OpcionesComposicion): Dependencias {
       viajes,
       ubicaciones: new UbicacionRepositorioMemoria(choferes, viajes),
       calificaciones: new CalificacionRepositorioMemoria(outbox),
+      cobros,
       eventos,
       despachador,
       outbox,
@@ -193,10 +210,13 @@ export function crearDependencias(opciones: OpcionesComposicion): Dependencias {
     registro.error({ mensaje: error.message }, 'se perdió una conexión inactiva con la base');
   });
   const outbox = new OutboxPg(pool);
+  const cobros = new CobroRepositorioPg(pool);
   const { eventos, despachador, seguimiento } = armarEventos({
     outbox,
     deduplicador: new DeduplicadorPg(pool),
     notificador,
+    pagos,
+    cobros,
     reloj,
     registro,
   });
@@ -209,6 +229,7 @@ export function crearDependencias(opciones: OpcionesComposicion): Dependencias {
       opciones.busquedaCercanos === 'ingenua' ? new UbicacionRepositorioPgIngenua(pool) : new UbicacionRepositorioPg(pool),
     idempotencia: new IdempotenciaRepositorioPg(pool),
     calificaciones: new CalificacionRepositorioPg(pool),
+    cobros,
     baseLista: async () => {
       try {
         return (await migracionesPendientes(pool)).length === 0;

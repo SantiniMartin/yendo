@@ -59,17 +59,22 @@ Todas las rutas, salvo registro, login, `/health` y `/ready`, piden `Authorizati
 | GET | `/choferes/pendientes` | admin | Choferes que esperan habilitación |
 | POST | `/choferes/:id/habilitar` | admin | Habilita a un chofer |
 | PUT | `/choferes/:id/disponibilidad` | El mismo chofer | `{ "disponible": true }` para empezar a recibir viajes |
-| PUT | `/choferes/:id/ubicacion` | El mismo chofer, habilitado y disponible | `{ "lat": -34.6037, "lng": -58.3816 }`. La fecha la pone el servidor |
+| PUT | `/choferes/:id/ubicacion` | El mismo chofer, habilitado y disponible | `{ "lat": -27.4514, "lng": -58.9867 }`. La fecha la pone el servidor |
 | POST | `/choferes/:id/ubicaciones` | El mismo chofer, habilitado y disponible | Las que juntó sin señal: `{ "ubicaciones": [{ "lat", "lng", "tomadaEn": "ISO" }] }`, hasta 100. Ver [Cortes de red](#cortes-de-red) |
 | GET | `/choferes/cercanos?lat=&lng=` | operador, admin | Choferes disponibles y libres cerca del punto, en el orden en que se les ofrecería el viaje (por franja de distancia y promedio, ver [Promedio y orden](#promedio-y-orden-de-las-ofertas)), con su promedio. Opcionales: `radioMetros` (3000, máximo 20000) y `limite` (10, máximo 50) |
 | POST | `/viajes/estimar` | pasajero | `{ "origen": {"lat", "lng"}, "destino": {...} }`. Cuánto costaría el viaje, sin pedirlo |
 | POST | `/viajes` | pasajero | Mismo cuerpo. Crea el viaje solicitado con su tarifa estimada (201). **Pide el encabezado `Idempotency-Key`** (ver [Idempotencia](#idempotencia)) |
+| GET | `/viajes/mios` | pasajero, chofer | Historial: sus últimos 50 viajes, del más nuevo al más viejo |
+| GET | `/viajes/solicitados` | chofer | Los viajes que esperan chofer (20 como máximo), hasta que existan las ofertas (#20) |
+| GET | `/viajes/activos` | operador, admin | Panel: los viajes que todavía no terminaron |
+| POST | `/viajes/:id/cancelar-operador` | operador, admin | `{ "motivo": "...", "aPedidoDe": "pasajero" \| "chofer" }`. Cancela desde cualquier estado no final, incluso en curso |
 | GET | `/viajes/:id` | Su pasajero, su chofer, operador, admin | Datos del viaje y su historial |
 | GET | `/viajes/:id/seguimiento` | Los mismos que pueden ver el viaje | Tiempo real con Server-Sent Events: estado y ubicación del chofer. Ver [Tiempo real](#tiempo-real) |
 | POST | `/viajes/:id/aceptar` | chofer habilitado y disponible | Se asigna el viaje. Si otro chofer ganó: 409 |
 | POST | `/viajes/:id/cancelar` | El pasajero del viaje | `{ "motivo": "..." }` |
 | POST | `/viajes/:id/en-camino` | El chofer del viaje | Sale a buscar al pasajero (`chofer_en_camino`) |
 | POST | `/viajes/:id/iniciar` | El chofer del viaje | El pasajero subió (`en_curso`): desde acá se mide el tiempo real |
+| POST | `/viajes/:id/pagar` | El pasajero del viaje | Paga un viaje cuyo cobro se rechazó. Ver [Cobro](#cobro) |
 | POST | `/viajes/:id/calificacion` | El pasajero o el chofer del viaje | `{ "puntaje": 1..5 }`. Solo un viaje finalizado, dentro del plazo y una vez por parte (ver [Calificaciones](#calificaciones)) |
 | POST | `/viajes/:id/finalizar` | El chofer del viaje | Termina el viaje y devuelve `tarifaFinal` con la diferencia explicada. Fuera de orden: 409 `transicion_invalida` |
 | GET | `/health` | Cualquiera | El proceso está vivo (200) |
@@ -242,6 +247,25 @@ Todo va en **centavos enteros** (con decimales se acumulan errores de redondeo) 
 
 Ejemplo (3,6 km y 8 min 35 s): 80.000 + 3.578 x 35 + 515 x 8.000 / 60 = 273.897 centavos, es decir $2.738,97.
 
+## Cobro
+
+Al finalizar el viaje se le cobra al pasajero la tarifa final y se le liquida al chofer el 80% (la plataforma se queda el 20%). Son pasos en sistemas distintos (nuestra base y el proveedor de pagos), así que van como una **saga**: cada paso deja un evento en la outbox que dispara el siguiente. Por qué así: [ADR-010](docs/adr/0010-saga-del-cobro.md).
+
+```
+ViajeFinalizado ─► cobrar ─┬─► CobroAprobado ─► liquidar al chofer + avisos
+                           └─► CobroRechazado ─► compensación
+```
+
+| Qué pasa | Qué hace el sistema |
+|---|---|
+| El proveedor aprueba | Se guarda el cobro, se liquida al chofer y se les avisa a los dos |
+| El proveedor no contesta | El evento queda pendiente y se reintenta con la **misma clave idempotente**: el proveedor no cobra dos veces |
+| El proveedor cobró pero la respuesta se perdió | El reintento con la misma clave recibe el mismo resultado sin cobrar de nuevo |
+| El proveedor rechaza | **Compensación:** no se liquida al chofer, se avisa al pasajero y no puede pedir otro viaje (409 `pago_pendiente`) hasta pagar con `POST /viajes/:id/pagar` |
+| El evento llega dos veces | Un viaje tiene como mucho un cobro y una liquidación (clave primaria `viaje_id`) |
+
+`GET /viajes/:id` muestra `cobro: { estado, montoCentavos }`. El motivo del rechazo le llega solo al pasajero, en su aviso.
+
 ## Calificaciones
 
 Variante F (#25): al terminar el viaje, el pasajero califica al chofer y el chofer al pasajero, con un puntaje entero de 1 a 5 (`POST /viajes/:id/calificacion`).
@@ -293,7 +317,9 @@ Cuando a un viaje le pasa algo, se publica un evento para que otras partes reacc
 | `ChoferEnCamino` | El chofer sale a buscar al pasajero | Seguimiento en tiempo real |
 | `ViajeIniciado` | El pasajero subió | Seguimiento en tiempo real |
 | `ViajeCancelado` | Alguien cancela | Aviso a la otra parte (`viaje-cancelado`, con el motivo) |
-| `ViajeFinalizado` | El chofer termina el viaje | Aviso al pasajero (`viaje-finalizado`) |
+| `ViajeFinalizado` | El chofer termina el viaje | Aviso al pasajero (`viaje-finalizado`), cobro (saga, ADR-010) y seguimiento |
+| `CobroAprobado` | El proveedor aprobó el cobro (o el pasajero pagó) | Liquidación al chofer y avisos (`pago-aprobado`, `viaje-liquidado`) |
+| `CobroRechazado` | El proveedor rechazó el cobro | Aviso al pasajero (`pago-rechazado`) |
 | `CalificacionRegistrada` | Alguien califica un viaje (#25) | Nadie. El promedio (#26) se suma en la misma transacción, no por el evento (ADR-009) |
 
 - Un proceso del servidor (`DespachadorOutbox`) mira la tabla cada medio segundo y entrega los pendientes. Con varias instancias del servidor no se pisan (`FOR UPDATE SKIP LOCKED`).
@@ -308,7 +334,7 @@ Las redes fallan: si el pasajero toca "pedir viaje" y no le llega la respuesta, 
 ```bash
 curl -X POST localhost:3000/viajes -H 'Content-Type: application/json' -H 'Authorization: Bearer <token>' \
   -H 'Idempotency-Key: 6b0d3f1e-8a52-4c1b-9d7e-2f4a1c9e0b33' \
-  -d '{"origen":{"lat":-34.6037,"lng":-58.3816},"destino":{"lat":-34.5986,"lng":-58.4202}}'
+  -d '{"origen":{"lat":-27.4514,"lng":-58.9867},"destino":{"lat":-27.4664,"lng":-58.985}}'
 # repetirlo devuelve el mismo viaje, con el encabezado Idempotent-Replayed: true, sin crear otro
 ```
 
@@ -325,6 +351,32 @@ curl -X POST localhost:3000/viajes -H 'Content-Type: application/json' -H 'Autho
 **Qué se compara.** La huella es un SHA-256 del método, la ruta y el cuerpo del pedido. Sirve para detectar que el cliente reutilizó la clave para otra cosa.
 
 **Limitación conocida.** Si el servidor se cae después de crear el viaje pero antes de guardar la respuesta, la clave queda "en proceso". Pasado `PLAZO_EN_PROCESO_MS` (60 segundos) se supone que quien la tenía murió y otro pedido la retoma, y ahí el viaje se crearía de nuevo. Para evitarlo del todo, el viaje y la clave tendrían que guardarse en la misma transacción. Tampoco hay todavía una política de limpieza de claves viejas.
+
+## Frontend
+
+Una aplicación web mínima en `web/` (#43), con **React, Vite y Tailwind**. Tiene tres pantallas, según el rol con el que se inicia sesión:
+
+| Rol | Qué puede hacer |
+|---|---|
+| Pasajero | Elegir origen y destino y ver el precio estimado, pedir el viaje, seguirlo en vivo, ver la tarifa final con la diferencia explicada, calificar, pagar si el cobro se rechazó y ver su historial |
+| Chofer | Ponerse disponible, ver los viajes que esperan chofer, aceptar y llevar el viaje. Mientras lo lleva, la pantalla manda la ubicación cada 2 s simulando el recorrido |
+| Operador | Ver el panel de viajes en curso y cancelarlos con motivo |
+
+```bash
+# con la API corriendo (npm run dev) y la base con el seed:
+cd web
+npm install
+npm run dev        # http://localhost:5173
+```
+
+Vite pasa al servidor todo lo que va a `/api` (puerto 3000), así el navegador ve un solo origen y no hace falta CORS. Para la demo conviene abrir dos ventanas: una como `pasajero@yendo.test` y otra como `chofer@yendo.test` (contraseña `yendo1234`).
+
+**Sin conexión** (ver [Cortes de red](#cortes-de-red)):
+
+- Si se corta internet, arriba aparece "Sin conexión, reintentando…".
+- Los pedidos se reintentan con espera creciente (1, 2, 4 y 8 s) y **la misma Idempotency-Key**, así un reintento nunca crea dos viajes ni cobra dos veces (`web/src/api.ts`).
+- El seguimiento se reconecta solo con `Last-Event-ID` (`web/src/seguimiento.ts`). Se lee con `fetch` y no con `EventSource`, porque `EventSource` no deja mandar el token.
+- La casilla **"Simular sin señal"** del chofer guarda las ubicaciones en una cola y, al destildarla, las manda juntas con `POST /choferes/:id/ubicaciones`. Sirve para mostrar en la demo que la distancia de la tarifa final no se pierde.
 
 ## Tiempo real
 
@@ -346,7 +398,7 @@ event: estado
 data: {"tipo":"ViajeAsignado","estado":"asignado","choferId":"...",...}
 
 event: ubicacion
-data: {"lat":-34.6031,"lng":-58.3815,"registradaEn":"..."}
+data: {"lat":-27.4520,"lng":-58.9860,"registradaEn":"..."}
 
 : latido                                               <- cada 15 s, para que no se corte
 ```
