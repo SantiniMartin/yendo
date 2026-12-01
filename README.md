@@ -61,7 +61,7 @@ Todas las rutas, salvo registro, login, `/health` y `/ready`, piden `Authorizati
 | PUT | `/choferes/:id/disponibilidad` | El mismo chofer | `{ "disponible": true }` para empezar a recibir viajes |
 | PUT | `/choferes/:id/ubicacion` | El mismo chofer, habilitado y disponible | `{ "lat": -34.6037, "lng": -58.3816 }`. La fecha la pone el servidor |
 | POST | `/choferes/:id/ubicaciones` | El mismo chofer, habilitado y disponible | Las que juntó sin señal: `{ "ubicaciones": [{ "lat", "lng", "tomadaEn": "ISO" }] }`, hasta 100. Ver [Cortes de red](#cortes-de-red) |
-| GET | `/choferes/cercanos?lat=&lng=` | operador, admin | Choferes disponibles y libres cerca del punto, del más cercano al más lejano. Opcionales: `radioMetros` (3000, máximo 20000) y `limite` (10, máximo 50) |
+| GET | `/choferes/cercanos?lat=&lng=` | operador, admin | Choferes disponibles y libres cerca del punto, en el orden en que se les ofrecería el viaje (por franja de distancia y promedio, ver [Promedio y orden](#promedio-y-orden-de-las-ofertas)), con su promedio. Opcionales: `radioMetros` (3000, máximo 20000) y `limite` (10, máximo 50) |
 | POST | `/viajes/estimar` | pasajero | `{ "origen": {"lat", "lng"}, "destino": {...} }`. Cuánto costaría el viaje, sin pedirlo |
 | POST | `/viajes` | pasajero | Mismo cuerpo. Crea el viaje solicitado con su tarifa estimada (201). **Pide el encabezado `Idempotency-Key`** (ver [Idempotencia](#idempotencia)) |
 | GET | `/viajes/:id` | Su pasajero, su chofer, operador, admin | Datos del viaje y su historial |
@@ -255,7 +255,32 @@ Variante F (#25): al terminar el viaje, el pasajero califica al chofer y el chof
 
 **El doble click.** Si el usuario toca el botón dos veces, llegan dos pedidos iguales a la vez. Leer "¿ya calificó?" y después insertar dejaría pasar a los dos (la misma ventana que en la aceptación, ADR-004). Por eso no se lee antes: se intenta el `INSERT` y la base decide. El segundo `INSERT` espera en el índice de la restricción UNIQUE a que el primero termine, y cuando el primero confirma, falla con el código 23505. Ese error se traduce a `CalificacionDuplicada` y a un 409. Lo prueba el contrato `tests/contratos/calificacion-repositorio.ts` con 2 y con 10 envíos simultáneos contra PostgreSQL.
 
-La respuesta no trae los ids de quién califica ni de quién es calificado. La calificación y su evento `CalificacionRegistrada` se guardan en la misma transacción.
+La respuesta no trae los ids de quién califica ni de quién es calificado. La calificación, la suma a su promedio y su evento `CalificacionRegistrada` se guardan en la misma transacción.
+
+### Promedio y orden de las ofertas
+
+Variante F (#26). Por qué así y qué otras opciones se consideraron: [ADR-009](docs/adr/0009-promedio-y-orden-de-ofertas.md).
+
+**El promedio.** La tabla `promedios_calificacion` guarda, por usuario, cuántas calificaciones recibió y cuánto suman. Al calificar, en la misma transacción, se hace `cantidad + 1, suma + puntaje` directo en la base (`INSERT ... ON CONFLICT DO UPDATE`). No se lee el promedio para volver a escribirlo: dos calificaciones al mismo chofer a la vez leerían el mismo valor y una pisaría a la otra. Con la suma en la base, la segunda espera el lock de la fila y suma sobre lo que dejó la primera. Una calificación duplicada falla antes y no suma.
+
+**La regla del orden** (`ordenarCandidatos` en `src/dominio/promedio.ts`). Entre los choferes que pueden tomar el viaje:
+
+1. Primero la **franja de distancia** de 500 m: los que están a menos de 500 m, después los de 500 a 1000 m, y así. Un chofer muy bien calificado no le gana a uno que está varias cuadras más cerca.
+2. Dentro de la franja, el de mejor **promedio ponderado**: `(suma + 4·5) / (cantidad + 5)`, como si cada chofer arrancara con 5 calificaciones de 4. Un chofer nuevo queda en 4,0; un solo 5 no lo pone primero y un solo 1 no lo hunde.
+3. A igual promedio, el más cercano; a igual distancia, por id.
+
+Se ordenan los 50 candidatos más cercanos y recién después se corta en `limite`. Es la lista que van a recorrer las ofertas (#20).
+
+### Anonimato
+
+Nadie puede saber quién puso cada calificación:
+
+- No hay ninguna ruta para leer calificaciones.
+- La respuesta al calificar no trae ids, y `CalificacionRegistrada` no sale por el seguimiento en tiempo real ni genera avisos.
+- **El chofer y el pasajero no ven su promedio.** Si lo vieran, comparándolo antes y después de un viaje sabrían qué puntaje les puso la otra parte. Lo que pueden consultar (el viaje, su perfil, su usuario) es idéntico antes y después de que los califiquen.
+- El promedio solo lo ve el personal, en `GET /choferes/cercanos`, con la cantidad de calificaciones y nada sobre quién las puso.
+
+Lo prueba `tests/http/promedio.test.ts`. La carrera del promedio la prueba el contrato `tests/contratos/calificacion-repositorio.ts` contra PostgreSQL: diez calificaciones al mismo chofer a la vez, cada una enviada dos veces, cuentan diez.
 
 ## Eventos
 
@@ -269,7 +294,7 @@ Cuando a un viaje le pasa algo, se publica un evento para que otras partes reacc
 | `ViajeIniciado` | El pasajero subió | Seguimiento en tiempo real |
 | `ViajeCancelado` | Alguien cancela | Aviso a la otra parte (`viaje-cancelado`, con el motivo) |
 | `ViajeFinalizado` | El chofer termina el viaje | Aviso al pasajero (`viaje-finalizado`) |
-| `CalificacionRegistrada` | Alguien califica un viaje (#25) | Nadie todavía (promedio del chofer, #26) |
+| `CalificacionRegistrada` | Alguien califica un viaje (#25) | Nadie. El promedio (#26) se suma en la misma transacción, no por el evento (ADR-009) |
 
 - Un proceso del servidor (`DespachadorOutbox`) mira la tabla cada medio segundo y entrega los pendientes. Con varias instancias del servidor no se pisan (`FOR UPDATE SKIP LOCKED`).
 - Si un consumidor falla, el evento se reintenta en la próxima pasada. Después de 5 fallas se descarta y queda guardado con el error (`descartado_en`, `ultimo_error`).

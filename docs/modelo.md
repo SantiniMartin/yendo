@@ -18,7 +18,7 @@ En la columna **Estado**, "en código" significa que ya existe en `src/dominio/`
 | **Oferta** | El ofrecimiento de un viaje a un chofer cercano, que vence si no responde. | id, viaje, chofer, fecha de vencimiento, respuesta (aceptada, rechazada, vencida) | Planificado (#20) |
 | **Ubicación** | La posición de un chofer en un momento dado. | chofer, punto geográfico (`geography`), fecha (la pone el servidor) | En código (`ubicacion.ts`, #19). Tablas `ubicaciones_actuales` (la última de cada chofer, con índice espacial) y `ubicaciones` (historial). ADR-006. Retención en #22. |
 | **Evento** | Un aviso de que algo ya le pasó a un viaje, para que otras partes reaccionen. | id, tipo, datos, fecha | En código (`eventos.ts`, #41). Tabla `eventos_outbox`, escrita en la misma transacción que el cambio (ADR-007). |
-| **Calificación** | La nota que se ponen pasajero y chofer al terminar un viaje (variante F). | viaje, quién califica, a quién, puntaje de 1 a 5, comentario, fecha | Planificado (#25, #26) |
+| **Calificación** | La nota que se ponen pasajero y chofer al terminar un viaje (variante F). | viaje, quién califica, a quién, puntaje de 1 a 5, fecha | En código (`calificacion.ts`, #25). Tabla `calificaciones`. El promedio de cada usuario (cantidad y suma) en `promedios_calificacion` (`promedio.ts`, #26, ADR-009). |
 
 ## Invariantes
 
@@ -36,6 +36,8 @@ Son reglas que el sistema nunca puede romper, pase lo que pase. Cada una dice d�
 | 8 | Una oferta vencida ya no se puede aceptar, y el vencimiento lo decide el servidor. | Dominio + reloj del servidor (puerto `Reloj`) | #20 |
 | 9 | Cada parte califica una sola vez por viaje, solo si el viaje está finalizado y dentro de la ventana de tiempo. | Dominio + índice único en la base | #25 |
 | 10 | Una operación que crea algo se ejecuta una sola vez por `Idempotency-Key`, aunque el pedido se repita o llegue varias veces a la vez. | Base: clave primaria `(usuario_id, clave)` en `idempotencia` | #18 |
+| 11 | El promedio de un usuario cuenta cada calificación que recibió exactamente una vez, aunque lleguen varias a la vez. | Base: suma atómica (`ON CONFLICT DO UPDATE`) en la misma transacción que la calificación (ADR-009) | #26 |
+| 12 | Ninguna respuesta que ven el pasajero o el chofer permite saber quién puso cada calificación ni qué puntaje recibieron. | HTTP: no hay rutas de lectura y el promedio solo lo ve el personal (ADR-009) | #26 |
 
 Las invariantes 4 y 5 son el problema central del trabajo: dos choferes que aceptan el mismo viaje al mismo tiempo no pueden quedarse los dos con él.
 
