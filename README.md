@@ -34,6 +34,18 @@ Todos tienen la contraseña `yendo1234`.
 
 Además deja un viaje solicitado por `pasajero@yendo.test`, con id `6f1c2a54-8d3e-4b7a-9c10-2e5f7a8b9c01`, para probar la aceptación.
 
+### Entorno de ataque
+
+El sistema congelado para el ataque cruzado corre aparte, con su propia base, sus propios secretos (en `.env.ataque`, que no se sube) y otros usuarios:
+
+```bash
+npm run ataque:secretos    # una sola vez
+npm run ataque:levantar    # API compilada en el puerto 8080
+npm run ataque:verificar
+```
+
+Cómo publicarlo, operarlo durante la semana y reiniciarlo: [docs/entorno-de-ataque.md](docs/entorno-de-ataque.md). Lo que se le entrega al grupo atacante: [docs/guia-grupo-atacante.md](docs/guia-grupo-atacante.md).
+
 ## Roles y permisos
 
 | Rol | Cómo se crea | Qué puede hacer |
