@@ -2,7 +2,8 @@ import type { Pool } from 'pg';
 import { CalificacionDuplicada, type Calificacion, type Parte } from '../../dominio/calificacion.js';
 import { eventoDeCalificacion } from '../../dominio/eventos.js';
 import type { CalificacionRepositorio } from '../../dominio/puertos/calificaciones.js';
-import { esViolacionUnica } from './errores-pg.js';
+import type { ResumenCalificaciones } from '../../dominio/promedio.js';
+import { esUuid, esViolacionUnica } from './errores-pg.js';
 import { insertarEvento } from './outbox-pg.js';
 import { enTransaccion } from './transaccion.js';
 
@@ -41,6 +42,25 @@ export class CalificacionRepositorioPg implements CalificacionRepositorio {
           ],
         );
         const guardada = aCalificacion(rows[0]!);
+        // El promedio del calificado (#26), en la misma transacción: si la
+        // calificación es duplicada, el INSERT de arriba ya falló y esto no
+        // corre; si algo falla después, se deshace todo junto.
+        //
+        // No se lee el promedio para escribirlo de nuevo: dos calificaciones
+        // al mismo chofer a la vez leerían el mismo valor y una pisaría a la
+        // otra (la "actualización perdida"). El UPDATE suma sobre el valor que
+        // está en la fila: el segundo espera el lock de fila del primero y,
+        // cuando este confirma, suma sobre el valor nuevo. Si es la primera
+        // calificación del usuario y llegan dos a la vez, ON CONFLICT hace que
+        // la segunda espere en la clave primaria y pase al UPDATE.
+        await cliente.query(
+          `INSERT INTO promedios_calificacion (usuario_id, cantidad, suma)
+           VALUES ($1, 1, $2)
+           ON CONFLICT (usuario_id) DO UPDATE
+             SET cantidad = promedios_calificacion.cantidad + 1,
+                 suma = promedios_calificacion.suma + EXCLUDED.suma`,
+          [guardada.calificadoId, guardada.puntaje],
+        );
         // En la misma transacción: si la calificación no se guarda, el evento
         // tampoco existe (ADR-007).
         await insertarEvento(cliente, eventoDeCalificacion(guardada));
@@ -52,6 +72,20 @@ export class CalificacionRepositorioPg implements CalificacionRepositorio {
       }
       throw error;
     }
+  }
+
+  async resumenes(usuarioIds: readonly string[]): Promise<Map<string, ResumenCalificaciones>> {
+    const resumenes = new Map<string, ResumenCalificaciones>();
+    // Un id que no es uuid no tiene calificaciones, y PostgreSQL rechazaría el cast.
+    const ids = usuarioIds.filter(esUuid);
+    if (ids.length === 0) return resumenes;
+
+    const { rows } = await this.pool.query<{ usuario_id: string; cantidad: number; suma: number }>(
+      `SELECT usuario_id, cantidad, suma FROM promedios_calificacion WHERE usuario_id = ANY($1::uuid[])`,
+      [ids],
+    );
+    for (const fila of rows) resumenes.set(fila.usuario_id, { cantidad: fila.cantidad, suma: fila.suma });
+    return resumenes;
   }
 }
 

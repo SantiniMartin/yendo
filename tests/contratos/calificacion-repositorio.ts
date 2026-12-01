@@ -16,10 +16,11 @@ export interface RepositoriosCalificaciones {
   usuarios: UsuarioRepositorio;
 }
 
-// Contrato de CalificacionRepositorio (#25): lo corren la versión en memoria y
-// la de PostgreSQL. En PostgreSQL, el doble click se prueba de verdad: cada
-// registrar() usa su propia conexión del pool y los dos INSERT compiten por
-// la restricción UNIQUE.
+// Contrato de CalificacionRepositorio (#25, #26): lo corren la versión en
+// memoria y la de PostgreSQL. En PostgreSQL, las carreras se prueban de
+// verdad: cada registrar() usa su propia conexión del pool. En el doble click
+// los dos INSERT compiten por la restricción UNIQUE; en el promedio, varias
+// transacciones suman a la misma fila a la vez.
 export function probarContratoCalificacionRepositorio(
   nombre: string,
   crear: () => Promise<RepositoriosCalificaciones>,
@@ -45,7 +46,12 @@ export function probarContratoCalificacionRepositorio(
       choferId = usuario.id;
       await repos.choferes.habilitar(choferId, FECHA);
       await repos.choferes.cambiarDisponibilidad(choferId, true);
+      viajeId = await viajeFinalizado();
+    });
 
+    // Un viaje de pasajeroId con choferId, de punta a punta. El chofer puede
+    // hacer otro apenas termina el anterior.
+    async function viajeFinalizado(): Promise<string> {
       const viaje = await repos.viajes.crear({
         pasajeroId,
         origen: { lat: -34.6037, lng: -58.3816 },
@@ -53,15 +59,15 @@ export function probarContratoCalificacionRepositorio(
         estimacion: ESTIMACION_DE_PRUEBA,
         solicitadoEn: FECHA,
       });
-      viajeId = viaje.id;
-      await repos.viajes.aceptar(viajeId, choferId, FECHA);
-      await repos.viajes.cambiarEstado(viajeId, { hacia: 'chofer_en_camino', actor: 'chofer', fecha: FECHA });
-      await repos.viajes.cambiarEstado(viajeId, { hacia: 'en_curso', actor: 'chofer', fecha: FECHA });
-      await repos.viajes.finalizar(viajeId, ESTIMACION_DE_PRUEBA, FECHA);
-    });
+      await repos.viajes.aceptar(viaje.id, choferId, FECHA);
+      await repos.viajes.cambiarEstado(viaje.id, { hacia: 'chofer_en_camino', actor: 'chofer', fecha: FECHA });
+      await repos.viajes.cambiarEstado(viaje.id, { hacia: 'en_curso', actor: 'chofer', fecha: FECHA });
+      await repos.viajes.finalizar(viaje.id, ESTIMACION_DE_PRUEBA, FECHA);
+      return viaje.id;
+    }
 
-    const delPasajero = (puntaje = 5): Calificacion => ({
-      viajeId,
+    const delPasajero = (puntaje = 5, viaje = viajeId): Calificacion => ({
+      viajeId: viaje,
       parte: 'pasajero',
       calificadorId: pasajeroId,
       calificadoId: choferId,
@@ -140,6 +146,77 @@ export function probarContratoCalificacionRepositorio(
         if (r.status === 'rejected') expect(r.reason).toBeInstanceOf(CalificacionDuplicada);
       }
       expect(await eventosDeCalificacion()).toHaveLength(1);
+    });
+
+    describe('promedio (#26)', () => {
+      const resumenDe = async (usuarioId: string) => (await repos.calificaciones.resumenes([usuarioId])).get(usuarioId);
+
+      it('sin calificaciones, el usuario no aparece en los resúmenes', async () => {
+        expect(await repos.calificaciones.resumenes([choferId, pasajeroId])).toEqual(new Map());
+      });
+
+      it('la calificación suma al promedio del calificado, no al del que califica', async () => {
+        await repos.calificaciones.registrar(delPasajero(4));
+
+        expect(await resumenDe(choferId)).toEqual({ cantidad: 1, suma: 4 });
+        expect(await resumenDe(pasajeroId)).toBeUndefined();
+      });
+
+      it('cada parte suma al promedio del otro', async () => {
+        await repos.calificaciones.registrar(delPasajero(5));
+        await repos.calificaciones.registrar(delChofer(3));
+
+        expect(await repos.calificaciones.resumenes([choferId, pasajeroId])).toEqual(
+          new Map([
+            [choferId, { cantidad: 1, suma: 5 }],
+            [pasajeroId, { cantidad: 1, suma: 3 }],
+          ]),
+        );
+      });
+
+      it('una calificación duplicada no cuenta dos veces', async () => {
+        await repos.calificaciones.registrar(delPasajero(5));
+        await repos.calificaciones.registrar(delPasajero(1)).catch(() => {});
+
+        expect(await resumenDe(choferId)).toEqual({ cantidad: 1, suma: 5 });
+      });
+
+      it('ids desconocidos o mal formados no aparecen y no rompen', async () => {
+        await repos.calificaciones.registrar(delPasajero(5));
+
+        const resumenes = await repos.calificaciones.resumenes([
+          choferId,
+          '8d0c6c1e-2b9a-4f43-9a51-6f7f3c1d2e4b',
+          'no-es-un-uuid',
+        ]);
+
+        expect([...resumenes.keys()]).toEqual([choferId]);
+      });
+
+      // El test de carrera del recálculo. Diez viajes del mismo chofer
+      // calificados a la vez: si el promedio se leyera, se calculara en la
+      // aplicación y se escribiera, varias transacciones leerían el mismo valor
+      // y las últimas pisarían a las primeras (cantidad < 10). Además cada
+      // calificación llega dos veces (doble click): las repetidas no cuentan.
+      it('carrera: diez calificaciones distintas al mismo chofer a la vez, cada una dos veces, cuentan las diez', async () => {
+        const viajes = [viajeId];
+        for (let i = 1; i < 10; i++) viajes.push(await viajeFinalizado());
+        const puntajes = [5, 4, 3, 2, 1, 5, 4, 3, 2, 1];
+
+        const resultados = await Promise.allSettled(
+          viajes.flatMap((viaje, i) => [
+            repos.calificaciones.registrar(delPasajero(puntajes[i], viaje)),
+            repos.calificaciones.registrar(delPasajero(puntajes[i], viaje)),
+          ]),
+        );
+
+        expect(resultados.filter((r) => r.status === 'fulfilled')).toHaveLength(10);
+        for (const r of resultados) {
+          if (r.status === 'rejected') expect(r.reason).toBeInstanceOf(CalificacionDuplicada);
+        }
+        expect(await resumenDe(choferId)).toEqual({ cantidad: 10, suma: 30 });
+        expect(await eventosDeCalificacion()).toHaveLength(10);
+      });
     });
   });
 }
