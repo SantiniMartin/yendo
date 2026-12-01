@@ -352,6 +352,32 @@ curl -X POST localhost:3000/viajes -H 'Content-Type: application/json' -H 'Autho
 
 **Limitación conocida.** Si el servidor se cae después de crear el viaje pero antes de guardar la respuesta, la clave queda "en proceso". Pasado `PLAZO_EN_PROCESO_MS` (60 segundos) se supone que quien la tenía murió y otro pedido la retoma, y ahí el viaje se crearía de nuevo. Para evitarlo del todo, el viaje y la clave tendrían que guardarse en la misma transacción. Tampoco hay todavía una política de limpieza de claves viejas.
 
+## Frontend
+
+Una aplicación web mínima en `web/` (#43), con **React, Vite y Tailwind**. Tiene tres pantallas, según el rol con el que se inicia sesión:
+
+| Rol | Qué puede hacer |
+|---|---|
+| Pasajero | Elegir origen y destino y ver el precio estimado, pedir el viaje, seguirlo en vivo, ver la tarifa final con la diferencia explicada, calificar, pagar si el cobro se rechazó y ver su historial |
+| Chofer | Ponerse disponible, ver los viajes que esperan chofer, aceptar y llevar el viaje. Mientras lo lleva, la pantalla manda la ubicación cada 2 s simulando el recorrido |
+| Operador | Ver el panel de viajes en curso y cancelarlos con motivo |
+
+```bash
+# con la API corriendo (npm run dev) y la base con el seed:
+cd web
+npm install
+npm run dev        # http://localhost:5173
+```
+
+Vite pasa al servidor todo lo que va a `/api` (puerto 3000), así el navegador ve un solo origen y no hace falta CORS. Para la demo conviene abrir dos ventanas: una como `pasajero@yendo.test` y otra como `chofer@yendo.test` (contraseña `yendo1234`).
+
+**Sin conexión** (ver [Cortes de red](#cortes-de-red)):
+
+- Si se corta internet, arriba aparece "Sin conexión, reintentando…".
+- Los pedidos se reintentan con espera creciente (1, 2, 4 y 8 s) y **la misma Idempotency-Key**, así un reintento nunca crea dos viajes ni cobra dos veces (`web/src/api.ts`).
+- El seguimiento se reconecta solo con `Last-Event-ID` (`web/src/seguimiento.ts`). Se lee con `fetch` y no con `EventSource`, porque `EventSource` no deja mandar el token.
+- La casilla **"Simular sin señal"** del chofer guarda las ubicaciones en una cola y, al destildarla, las manda juntas con `POST /choferes/:id/ubicaciones`. Sirve para mostrar en la demo que la distancia de la tarifa final no se pierde.
+
 ## Tiempo real
 
 `GET /viajes/:id/seguimiento` mantiene la respuesta abierta y va mandando lo que le pasa al viaje, con **Server-Sent Events** (#21). Por qué SSE y no WebSockets: [ADR-013](docs/adr/0013-tiempo-real-con-sse.md).
