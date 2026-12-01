@@ -70,6 +70,7 @@ Todas las rutas, salvo registro, login, `/health` y `/ready`, piden `Authorizati
 | POST | `/viajes/:id/cancelar` | El pasajero del viaje | `{ "motivo": "..." }` |
 | POST | `/viajes/:id/en-camino` | El chofer del viaje | Sale a buscar al pasajero (`chofer_en_camino`) |
 | POST | `/viajes/:id/iniciar` | El chofer del viaje | El pasajero subió (`en_curso`): desde acá se mide el tiempo real |
+| POST | `/viajes/:id/pagar` | El pasajero del viaje | Paga un viaje cuyo cobro se rechazó. Ver [Cobro](#cobro) |
 | POST | `/viajes/:id/calificacion` | El pasajero o el chofer del viaje | `{ "puntaje": 1..5 }`. Solo un viaje finalizado, dentro del plazo y una vez por parte (ver [Calificaciones](#calificaciones)) |
 | POST | `/viajes/:id/finalizar` | El chofer del viaje | Termina el viaje y devuelve `tarifaFinal` con la diferencia explicada. Fuera de orden: 409 `transicion_invalida` |
 | GET | `/health` | Cualquiera | El proceso está vivo (200) |
@@ -242,6 +243,25 @@ Todo va en **centavos enteros** (con decimales se acumulan errores de redondeo) 
 
 Ejemplo (3,6 km y 8 min 35 s): 80.000 + 3.578 x 35 + 515 x 8.000 / 60 = 273.897 centavos, es decir $2.738,97.
 
+## Cobro
+
+Al finalizar el viaje se le cobra al pasajero la tarifa final y se le liquida al chofer el 80% (la plataforma se queda el 20%). Son pasos en sistemas distintos (nuestra base y el proveedor de pagos), así que van como una **saga**: cada paso deja un evento en la outbox que dispara el siguiente. Por qué así: [ADR-010](docs/adr/0010-saga-del-cobro.md).
+
+```
+ViajeFinalizado ─► cobrar ─┬─► CobroAprobado ─► liquidar al chofer + avisos
+                           └─► CobroRechazado ─► compensación
+```
+
+| Qué pasa | Qué hace el sistema |
+|---|---|
+| El proveedor aprueba | Se guarda el cobro, se liquida al chofer y se les avisa a los dos |
+| El proveedor no contesta | El evento queda pendiente y se reintenta con la **misma clave idempotente**: el proveedor no cobra dos veces |
+| El proveedor cobró pero la respuesta se perdió | El reintento con la misma clave recibe el mismo resultado sin cobrar de nuevo |
+| El proveedor rechaza | **Compensación:** no se liquida al chofer, se avisa al pasajero y no puede pedir otro viaje (409 `pago_pendiente`) hasta pagar con `POST /viajes/:id/pagar` |
+| El evento llega dos veces | Un viaje tiene como mucho un cobro y una liquidación (clave primaria `viaje_id`) |
+
+`GET /viajes/:id` muestra `cobro: { estado, montoCentavos }`. El motivo del rechazo le llega solo al pasajero, en su aviso.
+
 ## Calificaciones
 
 Variante F (#25): al terminar el viaje, el pasajero califica al chofer y el chofer al pasajero, con un puntaje entero de 1 a 5 (`POST /viajes/:id/calificacion`).
@@ -293,7 +313,9 @@ Cuando a un viaje le pasa algo, se publica un evento para que otras partes reacc
 | `ChoferEnCamino` | El chofer sale a buscar al pasajero | Seguimiento en tiempo real |
 | `ViajeIniciado` | El pasajero subió | Seguimiento en tiempo real |
 | `ViajeCancelado` | Alguien cancela | Aviso a la otra parte (`viaje-cancelado`, con el motivo) |
-| `ViajeFinalizado` | El chofer termina el viaje | Aviso al pasajero (`viaje-finalizado`) |
+| `ViajeFinalizado` | El chofer termina el viaje | Aviso al pasajero (`viaje-finalizado`), cobro (saga, ADR-010) y seguimiento |
+| `CobroAprobado` | El proveedor aprobó el cobro (o el pasajero pagó) | Liquidación al chofer y avisos (`pago-aprobado`, `viaje-liquidado`) |
+| `CobroRechazado` | El proveedor rechazó el cobro | Aviso al pasajero (`pago-rechazado`) |
 | `CalificacionRegistrada` | Alguien califica un viaje (#25) | Nadie. El promedio (#26) se suma en la misma transacción, no por el evento (ADR-009) |
 
 - Un proceso del servidor (`DespachadorOutbox`) mira la tabla cada medio segundo y entrega los pendientes. Con varias instancias del servidor no se pisan (`FOR UPDATE SKIP LOCKED`).

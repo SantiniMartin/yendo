@@ -1,6 +1,7 @@
 import type { ErrorRequestHandler, RequestHandler, Response } from 'express';
 import { ZodError } from 'zod';
 import { ChoferNoEncontrado, CredencialesInvalidas } from '../../dominio/autenticacion.js';
+import { CobroNoRechazado, PagoPendiente } from '../../dominio/cobro.js';
 import {
   CalificacionDuplicada,
   FueraDeVentana,
@@ -70,6 +71,9 @@ export function manejarErrores(registro: Registro): ErrorRequestHandler {
     if (error instanceof ViajeNoCalificable) return responderError(res, 409, 'viaje_no_calificable', error.message);
     if (error instanceof FueraDeVentana) return responderError(res, 409, 'fuera_de_ventana', error.message);
     if (error instanceof PuntajeInvalido) return responderError(res, 400, 'puntaje_invalido', error.message);
+    // Cobro (#27): debe un viaje, o no hay nada que pagar.
+    if (error instanceof PagoPendiente) return responderError(res, 409, 'pago_pendiente', error.message);
+    if (error instanceof CobroNoRechazado) return responderError(res, 409, 'sin_pago_pendiente', error.message);
     if (error instanceof ChoferNoHabilitado) return responderError(res, 403, 'chofer_no_habilitado', error.message);
     if (error instanceof MotivoObligatorio) return responderError(res, 400, 'motivo_obligatorio', error.message);
     if (error instanceof ViajeSinDistancia) return responderError(res, 400, 'viaje_sin_distancia', error.message);

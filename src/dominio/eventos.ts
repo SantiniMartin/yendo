@@ -6,6 +6,7 @@
 // el cambio se confirma, el evento también; si se deshace, el evento no existe.
 
 import type { Calificacion } from './calificacion.js';
+import type { CobroRegistrado } from './cobro.js';
 import type { Punto } from './puertos/distancias.js';
 import type { Actor, EstadoViaje, Viaje } from './viaje.js';
 
@@ -39,6 +40,17 @@ export type DatosEvento =
       datos: { viajeId: string; pasajeroId: string; choferId: string; tarifaFinalCentavos: number };
     }
   // Lo emite la calificación mutua (#25). Lo va a usar el promedio (#26).
+  // La saga del cobro (#27, saga-cobro.ts): el resultado de cobrarle al
+  // pasajero. CobroAprobado dispara la liquidación al chofer; CobroRechazado,
+  // la compensación.
+  | {
+      tipo: 'CobroAprobado';
+      datos: { viajeId: string; pasajeroId: string; choferId: string; montoCentavos: number; operacionId: string };
+    }
+  | {
+      tipo: 'CobroRechazado';
+      datos: { viajeId: string; pasajeroId: string; choferId: string; montoCentavos: number; motivo: string };
+    }
   | {
       tipo: 'CalificacionRegistrada';
       datos: { viajeId: string; calificadorId: string; calificadoId: string; puntaje: number };
@@ -52,6 +64,24 @@ export type EventoNuevo = DatosEvento & { ocurridoEn: Date };
 // Un evento guardado. El id es único y estable: si el mismo evento se entrega
 // dos veces, los consumidores lo reconocen por el id y no lo repiten.
 export type Evento = EventoNuevo & { id: string };
+
+// El evento del resultado de un cobro: aprobado o rechazado.
+export function eventoDeCobro(cobro: CobroRegistrado): EventoNuevo {
+  const base = {
+    viajeId: cobro.viajeId,
+    pasajeroId: cobro.pasajeroId,
+    choferId: cobro.choferId,
+    montoCentavos: cobro.montoCentavos,
+  };
+  if (cobro.estado === 'aprobado') {
+    return {
+      tipo: 'CobroAprobado',
+      ocurridoEn: cobro.registradoEn,
+      datos: { ...base, operacionId: cobro.operacionId ?? '' },
+    };
+  }
+  return { tipo: 'CobroRechazado', ocurridoEn: cobro.registradoEn, datos: { ...base, motivo: cobro.motivo ?? '' } };
+}
 
 export function eventoDeCalificacion(calificacion: Calificacion): EventoNuevo {
   return {

@@ -6,7 +6,9 @@
 
 import { ChoferNoEncontrado } from './autenticacion.js';
 import type { Chofer } from './chofer.js';
+import { PagoPendiente } from './cobro.js';
 import type { ChoferRepositorio } from './puertos/choferes.js';
+import type { CobroRepositorio } from './puertos/cobros.js';
 import type { Distancias, Punto } from './puertos/distancias.js';
 import type { Reloj } from './puertos/reloj.js';
 import type { UbicacionRepositorio } from './puertos/ubicaciones.js';
@@ -23,6 +25,8 @@ export interface DependenciasViajes {
   viajes: ViajeRepositorio;
   choferes: ChoferRepositorio;
   ubicaciones: UbicacionRepositorio;
+  // Para no dejar pedir un viaje a quien debe otro (compensación de la saga, #27).
+  cobros: CobroRepositorio;
   reloj: Reloj;
   distancias: Distancias;
   parametrosTarifa: ParametrosTarifa;
@@ -82,6 +86,10 @@ export async function solicitarViaje(
   origen: Punto,
   destino: Punto,
 ): Promise<Viaje> {
+  // Compensación de la saga del cobro (saga-cobro.ts): si el cobro de un viaje
+  // anterior se rechazó, primero tiene que pagarlo.
+  if (await deps.cobros.tienePagoPendiente(pasajeroId)) throw new PagoPendiente();
+
   const estimacion = await estimarViaje(deps, origen, destino);
   return deps.viajes.crear({ pasajeroId, origen, destino, estimacion, solicitadoEn: deps.reloj.ahora() });
 }

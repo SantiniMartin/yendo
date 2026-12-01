@@ -1,5 +1,6 @@
 import type { Calificacion } from '../../dominio/calificacion.js';
 import type { Chofer } from '../../dominio/chofer.js';
+import type { CobroRegistrado } from '../../dominio/cobro.js';
 import { promedio, type Candidato } from '../../dominio/promedio.js';
 import type { Usuario } from '../../dominio/usuario.js';
 import { explicarDiferencia, type Estimacion } from '../../dominio/tarifa.js';
@@ -95,4 +96,11 @@ export function calificacionPublica(calificacion: Calificacion) {
     puntaje: calificacion.puntaje,
     creadaEn: calificacion.creadaEn.toISOString(),
   };
+}
+
+// El estado del cobro de un viaje. Sin el motivo del rechazo ni el número de
+// operación: el motivo le llega al pasajero en su aviso, y el chofer no tiene
+// por qué saber por qué no se pudo cobrar.
+export function cobroPublico(cobro: CobroRegistrado) {
+  return { estado: cobro.estado, montoCentavos: cobro.montoCentavos };
 }

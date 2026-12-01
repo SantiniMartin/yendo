@@ -2,6 +2,7 @@ import { Router, type Request, type RequestHandler, type Response } from 'expres
 import type { DependenciasAutenticacion } from '../../dominio/autenticacion.js';
 import type { RespuestaGuardada } from '../../dominio/puertos/idempotencia.js';
 import { calificarViaje, type DependenciasCalificaciones } from '../../dominio/operaciones-calificacion.js';
+import { pagarViaje, type DependenciasCobro } from '../../dominio/saga-cobro.js';
 import {
   puedeAceptarViajes,
   puedeCalificar,
@@ -24,7 +25,7 @@ import { autenticar, usuarioAutenticado } from './autenticacion.js';
 import { responderError } from './errores.js';
 import { esquemaCalificacion, esquemaCancelacion, esquemaPedidoDeViaje } from './esquemas.js';
 import { idempotente, type DependenciasIdempotencia } from './idempotencia.js';
-import { calificacionPublica, estimacionPublica, viajePublico } from './respuestas.js';
+import { calificacionPublica, cobroPublico, estimacionPublica, viajePublico } from './respuestas.js';
 import type { Registro } from '../registro.js';
 import { abrirSse } from './sse.js';
 import { idDeRuta, sinConsulta } from './validacion.js';
@@ -46,7 +47,8 @@ export function rutasViajes(
   deps: DependenciasAutenticacion &
     DependenciasViajes &
     DependenciasIdempotencia &
-    DependenciasCalificaciones & {
+    DependenciasCalificaciones &
+    DependenciasCobro & {
       outbox: Outbox;
       ubicaciones: UbicacionRepositorio;
       seguimiento: SeguimientoViajes;
@@ -87,7 +89,9 @@ export function rutasViajes(
     if (!viaje || !puedeVerViaje(usuarioAutenticado(res), viaje)) {
       return responderError(res, 404, 'no_encontrado', 'No encontrado');
     }
-    res.json(viajePublico(viaje));
+    // Con el estado del cobro, si ya se intentó cobrar (#27).
+    const cobro = await deps.cobros.buscarPorViaje(viaje.id);
+    res.json({ ...viajePublico(viaje), cobro: cobro && cobroPublico(cobro) });
   });
 
   // Las rutas que cambian un viaje aceptan Idempotency-Key opcional, para los
@@ -203,6 +207,18 @@ export function rutasViajes(
       const calificacion = await calificarViaje(deps, usuarioAutenticado(res).id, idDeRuta(req), puntaje);
       return { estado: 201, cuerpo: calificacionPublica(calificacion) };
     }),
+  );
+
+  // El pasajero paga un viaje cuyo cobro se rechazó (la salida de la
+  // compensación de la saga, #27). Con Idempotency-Key, un reintento después de
+  // un corte recibe la misma respuesta.
+  rutas.post(
+    '/:id/pagar',
+    soloSi(puedePedirViajes),
+    conClaveOpcional(async (req, res) => ({
+      estado: 200,
+      cuerpo: await pagarViaje(deps, usuarioAutenticado(res).id, idDeRuta(req)),
+    })),
   );
 
   return rutas;

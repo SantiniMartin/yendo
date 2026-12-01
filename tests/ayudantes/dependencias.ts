@@ -3,6 +3,7 @@ import { PARAMETROS_TARIFA_POR_DEFECTO } from '../../src/dominio/tarifa.js';
 import { DistanciasLineaRecta } from '../../src/infra/externos/distancias-linea-recta.js';
 import { VENTANA_CALIFICACION_HORAS_POR_DEFECTO } from '../../src/dominio/calificacion.js';
 import { CalificacionRepositorioMemoria } from '../../src/infra/memoria/calificacion-repositorio-memoria.js';
+import { CobroRepositorioMemoria } from '../../src/infra/memoria/cobro-repositorio-memoria.js';
 import { ChoferRepositorioMemoria } from '../../src/infra/memoria/chofer-repositorio-memoria.js';
 import { ContrasenasFalsas } from '../../src/infra/memoria/contrasenas-falsas.js';
 import { DeduplicadorMemoria } from '../../src/infra/memoria/deduplicador-memoria.js';
@@ -29,6 +30,8 @@ export function dependenciasDePrueba(): Dependencias & {
   reloj: RelojFijo;
   notificador: NotificadorMemoria;
   outbox: OutboxMemoria;
+  pagos: PagosSimulados;
+  cobros: CobroRepositorioMemoria;
 } {
   // (El seguimiento en tiempo real sale de armarEventos, como en la app.)
   const reloj = new RelojFijo(new Date('2026-11-06T12:00:00Z'));
@@ -39,6 +42,8 @@ export function dependenciasDePrueba(): Dependencias & {
   // Silencioso: los tests no llenan la consola. Los que leen logs arman el suyo.
   const registro = crearRegistro('silent');
   const viajes = new ViajeRepositorioMemoria(choferes, outbox);
+  const pagos = new PagosSimulados();
+  const cobros = new CobroRepositorioMemoria(outbox);
   return {
     reloj,
     usuarios,
@@ -47,14 +52,15 @@ export function dependenciasDePrueba(): Dependencias & {
     ubicaciones: new UbicacionRepositorioMemoria(choferes, viajes),
     calificaciones: new CalificacionRepositorioMemoria(outbox),
     ventanaCalificacionHoras: VENTANA_CALIFICACION_HORAS_POR_DEFECTO,
-    ...armarEventos({ outbox, deduplicador: new DeduplicadorMemoria(), notificador, reloj, registro }),
+    ...armarEventos({ outbox, deduplicador: new DeduplicadorMemoria(), notificador, pagos, cobros, reloj, registro }),
+    cobros,
     // Después de armarEventos: los tests usan la versión en memoria, con todos().
     outbox,
     idempotencia: new IdempotenciaRepositorioMemoria(),
     contrasenas: new ContrasenasFalsas(),
     tokens: new TokensJwt(SECRETO_TESTS, DURACION_TOKEN_MINUTOS, reloj),
     notificador,
-    pagos: new PagosSimulados(),
+    pagos,
     distancias: new DistanciasLineaRecta(),
     registro,
     parametrosTarifa: PARAMETROS_TARIFA_POR_DEFECTO,

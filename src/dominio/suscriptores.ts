@@ -34,6 +34,19 @@ function notificacionesDe(evento: Evento): Notificacion[] {
       const { viajeId, pasajeroId } = evento.datos;
       return [{ destinatarioId: pasajeroId, tipo: 'viaje-finalizado', datos: { viajeId } }];
     }
+    // La saga del cobro (#27): el pasajero se entera del resultado; el chofer,
+    // de que cobró.
+    case 'CobroAprobado': {
+      const { viajeId, pasajeroId, choferId, montoCentavos } = evento.datos;
+      return [
+        { destinatarioId: pasajeroId, tipo: 'pago-aprobado', datos: { viajeId, montoCentavos } },
+        { destinatarioId: choferId, tipo: 'viaje-liquidado', datos: { viajeId } },
+      ];
+    }
+    case 'CobroRechazado': {
+      const { viajeId, pasajeroId, motivo } = evento.datos;
+      return [{ destinatarioId: pasajeroId, tipo: 'pago-rechazado', datos: { viajeId, motivo } }];
+    }
     case 'ViajeCancelado': {
       // A los dos, salvo al que canceló. Si fue el operador, a los dos.
       const { viajeId, pasajeroId, choferId, actor, motivo } = evento.datos;
