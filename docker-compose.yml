@@ -11,8 +11,12 @@ services:
       - datos-db:/var/lib/postgresql/data
       # Solo corre la primera vez, con el volumen vacío: crea la base de tests.
       - ./db/crear-base-test.sql:/docker-entrypoint-initdb.d/zz-crear-base-test.sql:ro
+    # Por TCP (-h 127.0.0.1) y no por el socket: la primera vez, mientras
+    # inicializa la base, PostgreSQL corre un servidor temporal que solo
+    # escucha en el socket y después se reinicia. Sin -h, el chequeo daba
+    # "listo" antes de tiempo y npm run setup se caía con "Connection terminated".
     healthcheck:
-      test: ['CMD-SHELL', 'pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}']
+      test: ['CMD-SHELL', 'pg_isready -h 127.0.0.1 -U $${POSTGRES_USER} -d $${POSTGRES_DB}']
       interval: 2s
       timeout: 5s
       retries: 30
