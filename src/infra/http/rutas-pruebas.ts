@@ -1,6 +1,8 @@
 import { monitorEventLoopDelay } from 'node:perf_hooks';
 import { Router } from 'express';
 import { z } from 'zod';
+import type { Pagos } from '../../dominio/puertos/pagos.js';
+import { PagosSimulados } from '../memoria/pagos-simulados.js';
 import { sinConsulta } from './validacion.js';
 
 // Rutas solo para demostrar el comportamiento del servidor. Se montan
@@ -13,8 +15,22 @@ const esquemaConsultaLento = z.strictObject({
   ms: z.coerce.number().int().min(0).max(ESPERA_MAXIMA_MS).default(5000),
 });
 
-export function rutasPruebas() {
+export function rutasPruebas(pagos: Pagos) {
   const router = Router();
+
+  // POST /pruebas/pagos/rechazar-proximo hace que el proveedor de pagos
+  // simulado rechace el próximo cobro. Sirve para probar a mano la
+  // compensación de la saga (PRUEBAS.md): se finaliza un viaje, el cobro se
+  // rechaza, el chofer no cobra y el pasajero no puede pedir otro viaje hasta
+  // pagar con POST /viajes/:id/pagar.
+  router.post('/pagos/rechazar-proximo', sinConsulta, (_req, res) => {
+    if (!(pagos instanceof PagosSimulados)) {
+      res.status(409).json({ error: { codigo: 'sin_pagos_simulados', mensaje: 'Solo funciona con el proveedor simulado' } });
+      return;
+    }
+    pagos.rechazarProximo('Fondos insuficientes (simulado)');
+    res.status(204).end();
+  });
 
   // GET /pruebas/lento?ms=5000 tarda ese tiempo en responder. Sirve para
   // mostrar el apagado ordenado: se hace el pedido, se manda SIGTERM al
