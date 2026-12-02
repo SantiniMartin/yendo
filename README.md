@@ -6,6 +6,8 @@ El pasajero sigue el viaje en tiempo real (Server-Sent Events), aunque se le cor
 Pasajero y chofer se califican mutuamente, y el promedio del chofer ordena a los candidatos (variante F).
 Es un backend en TypeScript (Node 22, Express, PostgreSQL con PostGIS) con un frontend mínimo en React, Vite y Tailwind (`web/`).
 
+**Para probarla:** [PRUEBAS.md](PRUEBAS.md) es la guía de pruebas paso a paso. Tiene cómo levantarla, la aplicación web, cada regla del enunciado con el comando que la prueba y la respuesta esperada, y dónde está cada requisito.
+
 ## Requisitos
 
 - Node.js 22.13 o superior
@@ -35,6 +37,7 @@ Por ser un grupo de dos, nos eximimos de **un** requisito de 6.5: **las ofertas 
 
 | Documento | Qué tiene |
 |---|---|
+| [PRUEBAS.md](PRUEBAS.md) | La guía de pruebas para la corrección: qué hacer y qué se tiene que ver, caso por caso |
 | [docs/api.md](docs/api.md) | Todos los endpoints, con sus códigos de respuesta y errores |
 | [docs/modelo.md](docs/modelo.md) | El modelo de dominio: entidades, invariantes y estados, con un diagrama |
 | [docs/viajes.md](docs/viajes.md) | Cómo funcionan los viajes por dentro y las reglas para no romper la aceptación |

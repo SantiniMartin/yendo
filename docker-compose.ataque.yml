@@ -31,8 +31,9 @@ services:
     # Sin puertos publicados: la base solo se alcanza desde la red interna.
     volumes:
       - datos:/var/lib/postgresql/data
+    # Por TCP (-h 127.0.0.1): ver el comentario en docker-compose.yml.
     healthcheck:
-      test: ['CMD-SHELL', 'pg_isready -U yendo -d yendo']
+      test: ['CMD-SHELL', 'pg_isready -h 127.0.0.1 -U yendo -d yendo']
       interval: 2s
       timeout: 5s
       retries: 30

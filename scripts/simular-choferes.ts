@@ -90,7 +90,9 @@ const pool = new pg.Pool({ connectionString: leerVariable('DATABASE_URL'), max: 
 if (opciones.limpiar) {
   const simulados = `SELECT id FROM usuarios WHERE email LIKE $1 OR email LIKE $2 OR email = $3`;
   const parametros = [`${PREFIJO}%${DOMINIO}`, `${PREFIJO_PASAJERO}%${DOMINIO}`, OPERADOR];
-  // Los viajes no se borran en cascada con el usuario: primero ellos.
+  // Los viajes y las claves de idempotencia (las de los pasajeros simulados
+  // al pedir viajes) no se borran en cascada con el usuario: primero ellos.
+  await pool.query(`DELETE FROM idempotencia WHERE usuario_id IN (${simulados})`, parametros);
   await pool.query(
     `DELETE FROM viajes WHERE pasajero_id IN (${simulados}) OR chofer_id IN (${simulados})`,
     parametros,
