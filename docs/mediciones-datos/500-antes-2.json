@@ -1,0 +1,77 @@
+{
+  "fecha": "2026-12-02T01:09:28.484Z",
+  "configuracion": {
+    "url": "http://localhost:3000",
+    "choferes": 500,
+    "intervaloMs": 2000,
+    "duracionS": 60,
+    "busquedasPorSegundo": 5,
+    "viajesPorSegundo": 2,
+    "healthPorSegundo": 10
+  },
+  "ubicaciones": {
+    "pedidos": 14978,
+    "exitosos": 14978,
+    "errores": {},
+    "porSegundo": 249.6,
+    "p50Ms": 12.6,
+    "p95Ms": 27.5,
+    "p99Ms": 35.2,
+    "maxMs": 46.7,
+    "saltados": 0,
+    "guardadasEnLaBase": 14978
+  },
+  "busquedas": {
+    "pedidos": 295,
+    "exitosos": 295,
+    "errores": {},
+    "porSegundo": 4.9,
+    "p50Ms": 7.8,
+    "p95Ms": 18.2,
+    "p99Ms": 27,
+    "maxMs": 34.7
+  },
+  "solicitudes": {
+    "pedidos": 119,
+    "exitosos": 119,
+    "errores": {},
+    "porSegundo": 2,
+    "p50Ms": 14.7,
+    "p95Ms": 44.4,
+    "p99Ms": 57.8,
+    "maxMs": 60.8
+  },
+  "asignaciones": {
+    "pedidos": 119,
+    "exitosos": 119,
+    "errores": {},
+    "porSegundo": 2,
+    "p50Ms": 37.3,
+    "p95Ms": 65.8,
+    "p99Ms": 88.6,
+    "maxMs": 93.5,
+    "sinChofer": 0
+  },
+  "health": {
+    "pedidos": 580,
+    "exitosos": 580,
+    "errores": {},
+    "porSegundo": 9.7,
+    "p50Ms": 1.3,
+    "p95Ms": 4.2,
+    "p99Ms": 6.1,
+    "maxMs": 10.2
+  },
+  "servidor": {
+    "lagMs": {
+      "p50": 0.91,
+      "p99": 13.4,
+      "max": 19.47
+    },
+    "memoriaMb": {
+      "rss": 120.5,
+      "rssMaximo": 122.1,
+      "heapUsado": 19.6
+    }
+  }
+}

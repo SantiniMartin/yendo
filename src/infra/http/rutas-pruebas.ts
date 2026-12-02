@@ -1,3 +1,4 @@
+import { monitorEventLoopDelay } from 'node:perf_hooks';
 import { Router } from 'express';
 import { z } from 'zod';
 import { sinConsulta } from './validacion.js';
@@ -36,6 +37,38 @@ export function rutasPruebas() {
   router.get('/error-asincrono', sinConsulta, async () => {
     await new Promise((resolver) => setTimeout(resolver, 10));
     throw new Error('simulacro asincrónico: connection refused a 10.0.0.5:5432');
+  });
+
+  // Métricas del proceso para las mediciones (#24, docs/mediciones.md). El
+  // simulador las reinicia al empezar y las lee al terminar.
+  //
+  // El lag del event loop se mide con monitorEventLoopDelay: cada 10 ms Node
+  // anota cuánto tardó de más en volver a atender. Si el hilo está ocupado con
+  // una cuenta larga, ese retraso crece, y con él la espera de todos los pedidos.
+  const RESOLUCION_MS = 10;
+  const lag = monitorEventLoopDelay({ resolution: RESOLUCION_MS });
+  lag.enable();
+  // Cada valor incluye los 10 ms de espera del propio monitor: se restan para
+  // informar solo el retraso de más (0 = el hilo estaba libre).
+  const ms = (nanosegundos: number) =>
+    Math.max(0, Math.round((nanosegundos / 1e6 - RESOLUCION_MS) * 100) / 100);
+  const mb = (bytes: number) => Math.round((bytes / 1024 / 1024) * 10) / 10;
+  let picoRss = 0;
+  const muestreo = setInterval(() => (picoRss = Math.max(picoRss, process.memoryUsage().rss)), 1000);
+  muestreo.unref();
+
+  router.get('/metricas', sinConsulta, (_req, res) => {
+    const memoria = process.memoryUsage();
+    res.json({
+      lagMs: { p50: ms(lag.percentile(50)), p99: ms(lag.percentile(99)), max: ms(lag.max) },
+      memoriaMb: { rss: mb(memoria.rss), rssMaximo: mb(Math.max(picoRss, memoria.rss)), heapUsado: mb(memoria.heapUsed) },
+    });
+  });
+
+  router.post('/metricas/reiniciar', sinConsulta, (_req, res) => {
+    lag.reset();
+    picoRss = 0;
+    res.status(204).end();
   });
 
   return router;

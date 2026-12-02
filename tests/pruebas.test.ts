@@ -32,3 +32,19 @@ describe('GET /pruebas/lento', () => {
     }
   });
 });
+
+describe('GET /pruebas/metricas (#24)', () => {
+  it('devuelve el lag del event loop y la memoria, y se puede reiniciar', async () => {
+    const app = crearApp(dependenciasDePrueba(), { rutasDePrueba: true });
+
+    expect((await request(app).post('/pruebas/metricas/reiniciar')).status).toBe(204);
+    const respuesta = await request(app).get('/pruebas/metricas');
+
+    expect(respuesta.status).toBe(200);
+    expect(respuesta.body).toEqual({
+      lagMs: { p50: expect.any(Number), p99: expect.any(Number), max: expect.any(Number) },
+      memoriaMb: { rss: expect.any(Number), rssMaximo: expect.any(Number), heapUsado: expect.any(Number) },
+    });
+    expect(respuesta.body.memoriaMb.rss).toBeGreaterThan(0);
+  });
+});

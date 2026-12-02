@@ -118,3 +118,8 @@ La consulta real de `UbicacionRepositorioPg.buscarCercanos`, contra la base de t
 - El historial crece unas 100 filas por segundo con 500 choferes (más de 8 millones por día). Sin la retención de #22, la tabla `ubicaciones` crece sin límite.
 - El simulador de #23 manda cientos de pedidos por segundo desde una sola IP: para medir hay que subir `LIMITE_GENERAL_MAX` (ver README, Seguridad).
 - Si algún día hiciera falta escalar más allá de una base, la opción C con Redis (`GEOSEARCH`) es la siguiente. El puerto `UbicacionRepositorio` permite cambiar el adaptador sin tocar el dominio.
+
+## Actualización (02/12/2026)
+
+Midiendo la tarea pesada ([docs/mediciones.md](../mediciones.md)) apareció un plan malo con radios grandes. PostgreSQL estima 1 chofer dentro del radio de `ST_DWithin`, y con el `JOIN` a `choferes` elegía recorrer esa tabla entera por cada chofer del radio: con 5.000 choferes y 5 km tardaba unos 800 ms. La decisión no cambia (PostGIS con índice), pero la consulta ahora chequea "disponible" y "sin viaje activo" con subconsultas escalares, que se resuelven por índice: 12 ms con 5 km y 18 ms con 20 km.
+

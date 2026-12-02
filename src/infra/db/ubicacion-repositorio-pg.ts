@@ -56,17 +56,23 @@ export class UbicacionRepositorioPg implements UbicacionRepositorio {
   async buscarCercanos(criterio: CriterioCercanos): Promise<ChoferCercano[]> {
     // ST_DWithin usa el índice espacial para quedarse solo con los que están
     // dentro del radio; recién a esos se les calcula la distancia para ordenar.
-    // El NOT EXISTS usa el índice viajes_un_activo_por_chofer.
+    //
+    // "Disponible" y "sin viaje activo" van como subconsultas escalares, que se
+    // resuelven por cada chofer del radio con su índice (la clave primaria de
+    // choferes y viajes_un_activo_por_chofer). No van como JOIN / NOT EXISTS a
+    // propósito: PostgreSQL no sabe estimar cuántos quedan dentro del radio de
+    // ST_DWithin (calcula 1), y con un JOIN elegía recorrer la tabla choferes
+    // entera por cada uno. Con 5.000 choferes y 5 km de radio eso tardaba unos
+    // 700 ms en vez de 12 (docs/mediciones.md, "Lo que encontramos midiendo").
     const { rows } = await this.pool.query<FilaCercano>(
       `SELECT ${columnas('u')}, ST_Distance(u.punto, ${PUNTO('$1', '$2')}) AS distancia_metros
        FROM ubicaciones_actuales u
-       JOIN choferes c ON c.usuario_id = u.chofer_id
        WHERE ST_DWithin(u.punto, ${PUNTO('$1', '$2')}, $3)
          AND u.registrada_en >= $4
-         AND c.disponible
-         AND NOT EXISTS (
+         AND (SELECT c.disponible FROM choferes c WHERE c.usuario_id = u.chofer_id)
+         AND NOT (SELECT EXISTS (
            SELECT 1 FROM viajes v WHERE v.chofer_id = u.chofer_id AND v.estado = ANY($5)
-         )
+         ))
        ORDER BY distancia_metros, u.chofer_id
        LIMIT $6`,
       [criterio.punto.lat, criterio.punto.lng, criterio.radioMetros, criterio.desde, ESTADOS_ACTIVOS, criterio.limite],
