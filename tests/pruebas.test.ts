@@ -48,3 +48,24 @@ describe('GET /pruebas/metricas (#24)', () => {
     expect(respuesta.body.memoriaMb.rss).toBeGreaterThan(0);
   });
 });
+
+describe('POST /pruebas/pagos/rechazar-proximo', () => {
+  it('no existe si no se activa RUTAS_DE_PRUEBA', async () => {
+    const respuesta = await request(crearApp(dependenciasDePrueba())).post('/pruebas/pagos/rechazar-proximo');
+
+    expect(respuesta.status).toBe(404);
+  });
+
+  it('activado, el proveedor simulado rechaza el próximo cobro y aprueba el siguiente', async () => {
+    const deps = dependenciasDePrueba();
+    const app = crearApp(deps, { rutasDePrueba: true });
+
+    expect((await request(app).post('/pruebas/pagos/rechazar-proximo')).status).toBe(204);
+
+    const cobro = { viajeId: 'v1', pasajeroId: 'p1', montoCentavos: 1000, clave: 'viaje-v1-intento-1' };
+    expect(await deps.pagos.cobrar(cobro)).toMatchObject({ aprobado: false });
+    expect(await deps.pagos.cobrar({ ...cobro, viajeId: 'v2', clave: 'viaje-v2-intento-1' })).toMatchObject({
+      aprobado: true,
+    });
+  });
+});

@@ -19,7 +19,7 @@ import {
 // Arma la aplicación sin ponerla a escuchar: así los tests la usan
 // directamente con supertest, sin abrir un puerto.
 export interface OpcionesApp {
-  // Activa las rutas de /pruebas (lento y error). Apagado por defecto: no tiene que existir en producción.
+  // Activa las rutas de /pruebas (lento, error y rechazar el próximo cobro). Apagado por defecto: no tiene que existir en producción.
   rutasDePrueba?: boolean;
   // Los orígenes (páginas web) que pueden llamar a la API desde un navegador.
   // Sin lista, ninguno. Nunca "*".
@@ -65,7 +65,7 @@ export function crearApp(dependencias: Dependencias, opciones: OpcionesApp = {})
   app.use(express.json({ limit: '10kb' }));
 
   app.use(rutasSalud(dependencias));
-  if (opciones.rutasDePrueba) app.use('/pruebas', rutasPruebas());
+  if (opciones.rutasDePrueba) app.use('/pruebas', rutasPruebas(dependencias.pagos));
   app.use('/auth', rutasAuth(dependencias));
   app.use('/usuarios', rutasUsuarios(dependencias));
   app.use('/choferes', rutasChoferes(dependencias));
