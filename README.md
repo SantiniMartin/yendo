@@ -18,7 +18,7 @@ npm ci
 cp .env.example .env          # no hace falta tocar nada
 docker compose up -d --wait   # PostgreSQL + PostGIS en el puerto 54320
 npm run setup                 # crea el esquema (base de desarrollo y de tests) y carga los datos de prueba
-npm test                      # todos los tests: unidad e integración contra PostgreSQL
+npm test                      # los tests (con #69, los tres niveles: unitarias, api e integración)
 npm run dev                   # el servidor, en http://localhost:3000
 npm run demo                  # en otra terminal: la colección de requests de la demo (scripts/demo.ts)
 ```
@@ -39,7 +39,7 @@ Por ser un grupo de dos, nos eximimos de **un** requisito de 6.5: **las ofertas 
 | [docs/modelo.md](docs/modelo.md) | El modelo de dominio: entidades, invariantes y estados, con un diagrama |
 | [docs/viajes.md](docs/viajes.md) | Cómo funcionan los viajes por dentro y las reglas para no romper la aceptación |
 | [docs/mediciones.md](docs/mediciones.md) | El informe de medición de la tarea pesada y de la carrera principal |
-| [docs/ataque.md](docs/ataque.md) | Por qué no hay bitácora de ataque, y cómo se cubre lo que pedía |
+| [docs/ataque.md](docs/ataque.md) | La bitácora de ataque y las respuestas a los hallazgos (sección 8) |
 | [docs/adr/](docs/adr/) | Las decisiones de arquitectura: 001 módulos, 002 persistencia, 003 autenticación, 004 aceptación sin doble asignación, 005 tarea pesada, 006 búsqueda de cercanos, 007 eventos con outbox, 009 promedio y orden de candidatos, 010 saga del cobro, 013 tiempo real con SSE |
 
 ### Usuarios de prueba
