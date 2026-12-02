@@ -477,9 +477,16 @@ npm run setup && npm run seed
 
 ## Tests
 
-```bash
-npm test                   # tests que no necesitan base de datos
-npm run test:integracion   # tests contra PostgreSQL (necesita docker compose up)
-```
+Hay tres niveles, y `npm test` corre los tres (necesita la base: `docker compose up -d --wait`):
+
+| Nivel | Qué prueba | Dónde | Solo ese nivel |
+|---|---|---|---|
+| **unitarias** | El dominio (reglas, estados, tarifa, promedio, saga) y los adaptadores sueltos. Sin HTTP ni base. | `tests/dominio`, `tests/adaptadores` y los de la raíz | `npx vitest run --project unitarias` |
+| **api** | La app de Express entera por HTTP, con los adaptadores en memoria: rutas, validación, permisos, errores y seguridad. | `tests/http`, `tests/seguridad` | `npx vitest run --project api` |
+| **integracion** | Contra PostgreSQL: cada repositorio (los mismos contratos que en memoria), la concurrencia, y los flujos completos por HTTP con la misma composición que el servidor. | `tests/integracion` | `npm run test:integracion` |
+
+`npm run test:rapido` corre unitarias y api, sin base. La integración corre después de los otros dos niveles y de a un archivo por vez, porque todos usan la misma base.
+
+Los flujos de punta a punta (#30) están en `tests/integracion/flujos.test.ts`: el ciclo completo de un viaje (registro, habilitación, pedido, aceptación, recorrido, cobro, liquidación, calificaciones e historial), las cancelaciones, el cobro rechazado, el reintento idempotente y que los datos sobrevivan a reiniciar el servidor. Cada test arranca con la base vacía (`vaciarBase` en `tests/ayudantes/base.ts`, que vacía todas las tablas salvo la de migraciones).
 
 Los tests concurrentes del problema central (#17) están en `tests/integracion/concurrencia.test.ts`. Que la búsqueda de cercanos use el índice espacial con miles de choferes lo prueba `tests/integracion/ubicaciones-indice.test.ts`. Los de eventos, con varios despachadores a la vez y entregas duplicadas, están en `tests/integracion/eventos.test.ts`.

@@ -16,7 +16,8 @@
     "seed": "tsx scripts/seed.ts",
     "simular": "tsx scripts/simular-choferes.ts",
     "test": "vitest run",
-    "test:integracion": "vitest run --config vitest.integracion.config.ts",
+    "test:rapido": "vitest run --project unitarias --project api",
+    "test:integracion": "vitest run --project integracion",
     "test:watch": "vitest",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit"
