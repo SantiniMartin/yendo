@@ -17,6 +17,7 @@ import { UsuarioRepositorioMemoria } from '../../src/infra/memoria/usuario-repos
 import { ViajeRepositorioMemoria } from '../../src/infra/memoria/viaje-repositorio-memoria.js';
 import { crearRegistro } from '../../src/infra/registro.js';
 import { TokensJwt } from '../../src/infra/seguridad/tokens-jwt.js';
+import { TareaRetencion } from '../../src/infra/tareas/retencion.js';
 
 export const SECRETO_TESTS = 'secreto-solo-para-tests-de-32-caracteres-o-mas';
 export const DURACION_TOKEN_MINUTOS = 60;
@@ -25,7 +26,8 @@ export const DURACION_TOKEN_MINUTOS = 60;
 // y un reloj fijo, que se puede adelantar para probar el vencimiento.
 // Los tokens son los reales: firmar y verificar un JWT es rápido.
 // El despachador de eventos no arranca solo: los tests llaman a
-// despachador.procesar() cuando quieren que se entreguen.
+// despachador.procesar() cuando quieren que se entreguen. Lo mismo la
+// retención: los tests llaman a retencion.ejecutar().
 export function dependenciasDePrueba(): Dependencias & {
   reloj: RelojFijo;
   notificador: NotificadorMemoria;
@@ -44,12 +46,14 @@ export function dependenciasDePrueba(): Dependencias & {
   const viajes = new ViajeRepositorioMemoria(choferes, outbox);
   const pagos = new PagosSimulados();
   const cobros = new CobroRepositorioMemoria(outbox);
+  const ubicaciones = new UbicacionRepositorioMemoria(choferes, viajes);
   return {
     reloj,
     usuarios,
     choferes,
     viajes,
-    ubicaciones: new UbicacionRepositorioMemoria(choferes, viajes),
+    ubicaciones,
+    retencion: new TareaRetencion(ubicaciones, reloj, registro),
     calificaciones: new CalificacionRepositorioMemoria(outbox),
     ventanaCalificacionHoras: VENTANA_CALIFICACION_HORAS_POR_DEFECTO,
     ...armarEventos({ outbox, deduplicador: new DeduplicadorMemoria(), notificador, pagos, cobros, reloj, registro }),

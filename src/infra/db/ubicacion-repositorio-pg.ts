@@ -1,6 +1,7 @@
 import type { Pool } from 'pg';
 import type { Punto } from '../../dominio/puertos/distancias.js';
 import type { UbicacionRepositorio } from '../../dominio/puertos/ubicaciones.js';
+import type { ResultadoRetencion, ResumenDiario } from '../../dominio/retencion.js';
 import type { ChoferCercano, CriterioCercanos, UbicacionRegistrada } from '../../dominio/ubicacion.js';
 import { ESTADOS_ACTIVOS } from '../../dominio/viaje.js';
 import { esUuid } from './errores-pg.js';
@@ -95,6 +96,82 @@ export class UbicacionRepositorioPg implements UbicacionRepositorio {
     );
     const fila = rows[0]!;
     return fila.puntos < 2 || fila.metros === null ? null : fila.metros;
+  }
+
+  // Retención (#22, docs/retencion.md). Una sola sentencia: el DELETE
+  // devuelve los puntos que borró (RETURNING) y el INSERT los resume. Si algo
+  // falla, PostgreSQL no hace ninguna de las dos cosas: nunca se borran puntos
+  // sin resumir.
+  //
+  // - Encuentra los puntos viejos con el índice BRIN por fecha (0014).
+  // - Deja los de los choferes con un viaje activo (la misma condición que
+  //   buscarCercanos).
+  // - El día se cuenta en la hora de Argentina.
+  // - Con un solo punto en el día no hay recorrido: 0 metros.
+  // - Si el día ya tenía resumen (quedaron puntos de un viaje que terminó
+  //   después), ON CONFLICT le suma lo nuevo. La suma de metros es
+  //   aproximada: le falta el tramo entre la última parte y la nueva.
+  //
+  // Si dos procesos la corren a la vez, el segundo espera los bloqueos del
+  // DELETE del primero y después ya no encuentra esas filas: ningún punto se
+  // resume dos veces.
+  async aplicarRetencion(corte: Date): Promise<ResultadoRetencion> {
+    const { rows } = await this.pool.query<{ borradas: number; dias: number }>(
+      `WITH viejas AS (
+         DELETE FROM ubicaciones u
+         WHERE u.registrada_en < $1
+           AND NOT EXISTS (SELECT 1 FROM viajes v WHERE v.chofer_id = u.chofer_id AND v.estado = ANY($2))
+         RETURNING u.id, u.chofer_id, u.punto, u.registrada_en
+       ),
+       resumidas AS (
+         INSERT INTO ubicaciones_resumen_diario AS r (chofer_id, dia, puntos, metros, primera, ultima)
+         SELECT chofer_id,
+                (registrada_en AT TIME ZONE 'America/Argentina/Buenos_Aires')::date,
+                count(*),
+                CASE WHEN count(*) < 2 THEN 0
+                     ELSE round(ST_Length(ST_MakeLine(punto::geometry ORDER BY registrada_en, id)::geography))
+                END,
+                min(registrada_en),
+                max(registrada_en)
+         FROM viejas
+         GROUP BY 1, 2
+         ON CONFLICT (chofer_id, dia) DO UPDATE SET
+           puntos = r.puntos + EXCLUDED.puntos,
+           metros = r.metros + EXCLUDED.metros,
+           primera = LEAST(r.primera, EXCLUDED.primera),
+           ultima = GREATEST(r.ultima, EXCLUDED.ultima)
+         RETURNING 1
+       )
+       SELECT (SELECT count(*) FROM viejas)::int AS borradas, (SELECT count(*) FROM resumidas)::int AS dias`,
+      [corte, ESTADOS_ACTIVOS],
+    );
+    return { ubicacionesBorradas: rows[0]!.borradas, diasResumidos: rows[0]!.dias };
+  }
+
+  async resumenesDiarios(choferId: string): Promise<ResumenDiario[]> {
+    if (!esUuid(choferId)) return [];
+
+    const { rows } = await this.pool.query<{
+      chofer_id: string;
+      dia: string;
+      puntos: number;
+      metros: number;
+      primera: Date;
+      ultima: Date;
+    }>(
+      // dia::text: si no, pg lo convierte a un Date en la hora local de Node.
+      `SELECT chofer_id, dia::text AS dia, puntos, metros, primera, ultima
+       FROM ubicaciones_resumen_diario WHERE chofer_id = $1 ORDER BY dia`,
+      [choferId],
+    );
+    return rows.map((f) => ({
+      choferId: f.chofer_id,
+      dia: f.dia,
+      puntos: f.puntos,
+      metros: f.metros,
+      primera: f.primera,
+      ultima: f.ultima,
+    }));
   }
 }
 
