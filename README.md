@@ -42,7 +42,7 @@ Por ser un grupo de dos, nos eximimos de **un** requisito de 6.5: **las ofertas 
 | [docs/retencion.md](docs/retencion.md) | La política de retención de las ubicaciones históricas (#22) |
 | [docs/ataque.md](docs/ataque.md) | La bitácora de ataque y las respuestas a los hallazgos (sección 8) |
 | [docs/entorno-de-ataque.md](docs/entorno-de-ataque.md) y [docs/guia-grupo-atacante.md](docs/guia-grupo-atacante.md) | El entorno publicado para el grupo atacante y la guía que se le entrega |
-| [docs/adr/](docs/adr/) | Las decisiones de arquitectura: 001 módulos, 002 persistencia, 003 autenticación, 004 aceptación sin doble asignación, 005 tarea pesada, 006 búsqueda de cercanos, 007 eventos con outbox, 009 promedio y orden de candidatos, 010 saga del cobro, 013 tiempo real con SSE |
+| [docs/adr/](docs/adr/) | Las decisiones de arquitectura: 001 módulos, 002 persistencia, 003 autenticación, 004 aceptación sin doble asignación, 005 tarea pesada, 006 búsqueda de cercanos, 007 eventos con outbox, 009 promedio y orden de candidatos, 010 saga del cobro, 012 estrategia de pruebas, 013 tiempo real con SSE |
 
 ### Usuarios de prueba
 
@@ -534,3 +534,15 @@ Hay tres niveles, y `npm test` corre los tres (necesita la base: `docker compose
 Los flujos de punta a punta (#30) están en `tests/integracion/flujos.test.ts`: el ciclo completo de un viaje (registro, habilitación, pedido, aceptación, recorrido, cobro, liquidación, calificaciones e historial), las cancelaciones, el cobro rechazado, el reintento idempotente y que los datos sobrevivan a reiniciar el servidor. Cada test arranca con la base vacía (`vaciarBase` en `tests/ayudantes/base.ts`, que vacía todas las tablas salvo la de migraciones).
 
 Los tests concurrentes del problema central (#17) están en `tests/integracion/concurrencia.test.ts`. Que la búsqueda de cercanos use el índice espacial con miles de choferes lo prueba `tests/integracion/ubicaciones-indice.test.ts`. Los de eventos, con varios despachadores a la vez y entregas duplicadas, están en `tests/integracion/eventos.test.ts`.
+
+### End-to-End
+
+```bash
+docker compose up -d --wait
+npx playwright install chromium   # una sola vez
+npm run e2e                       # npm run e2e:reporte abre el reporte de la última corrida
+```
+
+Playwright abre Chromium y usa el frontend como una persona, contra la API compilada y PostgreSQL. El pasajero y el chofer están cada uno en su navegador: el pasajero pide, el chofer acepta y lo lleva hasta el final, el pasajero ve cada cambio en vivo (SSE), se cobra, los dos se califican y el viaje queda en el historial. También prueba la cancelación y el login fallido. Los tests están en `e2e/`.
+
+Todo entra por un único punto de entrada que sirve la página en `/` y reenvía `/api` a la API. Si no se define `E2E_URL`, Playwright levanta la API (puerto 3917) y `vite preview` (puerto 4917), que hace de punto de entrada mientras no esté Nginx (#42). Con Nginx: `E2E_URL=http://localhost:<puerto> npm run e2e`. Usan una base propia (`yendo_e2e`), que se crea y se vacía sola, y cada test crea sus usuarios. En el CI corren en un job aparte, que deja el reporte de Playwright como artefacto. Por qué así: [ADR-012](docs/adr/0012-estrategia-de-pruebas.md).

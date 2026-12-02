@@ -219,7 +219,13 @@ function Calificar({ viajeId }: { viajeId: string }) {
       <p className="text-sm text-slate-600">¿Cómo estuvo el viaje?</p>
       <div className="flex gap-1">
         {[1, 2, 3, 4, 5].map((n) => (
-          <button key={n} className="text-2xl text-amber-400 hover:scale-110" onClick={() => calificar(n)}>
+          <button
+            key={n}
+            className="text-2xl text-amber-400 hover:scale-110"
+            // El texto del botón es solo "★": esto dice cuántas son (lectores de pantalla y e2e).
+            aria-label={`${n} estrella${n === 1 ? '' : 's'}`}
+            onClick={() => calificar(n)}
+          >
             ★
           </button>
         ))}
