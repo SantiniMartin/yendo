@@ -1,9 +1,11 @@
 import type { ChoferCercano, CriterioCercanos, UbicacionRegistrada } from '../ubicacion.js';
+import type { ResultadoRetencion, ResumenDiario } from '../retencion.js';
 import type { Punto } from './distancias.js';
 
 // Dónde está cada chofer (#19). Guarda la última posición de cada uno, que es
 // la que se usa para buscar, y el historial de todas las que mandó (para el
-// seguimiento del viaje, #21; la retención del historial es #22). Ver ADR-006.
+// seguimiento del viaje, #21). El historial no crece para siempre: ver
+// aplicarRetencion (#22). Ver ADR-006.
 export interface UbicacionRepositorio {
   // Reemplaza la última posición del chofer y agrega una entrada al historial.
   // Si llega una con fecha anterior a la que ya está, va al historial pero no
@@ -20,4 +22,12 @@ export interface UbicacionRepositorio {
   // ubicaciones en orden (#27). null si mandó menos de dos: con un solo punto
   // no hay recorrido que medir.
   metrosRecorridos(choferId: string, desde: Date, hasta: Date): Promise<number | null>;
+  // La retención del historial (#22, docs/retencion.md): resume por chofer y
+  // por día los puntos anteriores a `corte` y los borra, en una sola
+  // operación (o se hacen las dos cosas o ninguna). Deja los de los choferes
+  // que tienen un viaje activo: se resumen en una pasada posterior, cuando el
+  // viaje termine. Si un día ya tenía resumen, le suma lo nuevo.
+  aplicarRetencion(corte: Date): Promise<ResultadoRetencion>;
+  // Los resúmenes diarios de un chofer, del día más viejo al más nuevo.
+  resumenesDiarios(choferId: string): Promise<ResumenDiario[]>;
 }

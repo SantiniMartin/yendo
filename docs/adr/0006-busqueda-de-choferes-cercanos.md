@@ -104,7 +104,7 @@ La consulta real de `UbicacionRepositorioPg.buscarCercanos`, contra la base de t
 **Opción A: PostGIS con índice GiST**, con estas decisiones de diseño:
 
 1. **La última ubicación va en una tabla aparte, `ubicaciones_actuales`,** con una fila por chofer, y no como columna de `choferes`. La aceptación bloquea la fila del chofer con `SELECT ... FOR UPDATE` (ADR-004). Si la ubicación estuviera en esa fila, cada envío (uno cada pocos segundos por chofer) esperaría al bloqueo de una aceptación o la haría esperar a ella.
-2. **El historial va en otra tabla, `ubicaciones`,** solo para agregar. La búsqueda nunca la mira: sería buscar entre millones de filas viejas. La usa el seguimiento del viaje (#21), y cuánto se guarda lo decide #22.
+2. **El historial va en otra tabla, `ubicaciones`,** solo para agregar. La búsqueda nunca la mira: sería buscar entre millones de filas viejas. La usa el seguimiento del viaje (#21), y cuánto se guarda lo decide #22 ([docs/retencion.md](../retencion.md)).
 3. **Las dos se escriben en una sola sentencia** (un `INSERT` dentro de un `WITH`), así no pueden quedar distintas. Si llega tarde una ubicación más vieja que la guardada, va al historial pero no pisa la última.
 4. **La fecha la pone el servidor.** El pedido no la trae (el esquema lo rechaza), así un chofer no puede mandar una ubicación "del futuro" para seguir apareciendo en las búsquedas.
 5. **Antigüedad máxima: dos minutos.** Un chofer que no manda su ubicación hace más de dos minutos no aparece, aunque siga marcado como disponible.
@@ -115,7 +115,7 @@ La consulta real de `UbicacionRepositorioPg.buscarCercanos`, contra la base de t
 - Las ofertas (#20) tienen una sola función para elegir candidatos, `buscarChoferesCercanos`, que ya deja afuera a los ocupados y a los que no dan señales.
 - La búsqueda lee la disponibilidad sin bloquear al chofer. Puede devolver a uno que justo en ese momento acepta otro viaje. No rompe ninguna invariante: la aceptación vuelve a chequearlo con el chofer bloqueado (ADR-004), y el que llega tarde recibe 409.
 - En memoria (modo `memoria` y tests) la búsqueda es la versión ingenua (opción D). El contrato `tests/contratos/ubicacion-repositorio.ts` corre igual contra las dos. Las distancias no se comparan exactas: PostGIS mide sobre el elipsoide y la versión en memoria sobre una esfera, con menos de 0,5% de diferencia.
-- El historial crece unas 100 filas por segundo con 500 choferes (más de 8 millones por día). Sin la retención de #22, la tabla `ubicaciones` crece sin límite.
+- El historial crece unas 100 filas por segundo con 500 choferes (más de 8 millones por día). Por eso la retención de #22 ([docs/retencion.md](../retencion.md)) guarda los puntos crudos 7 días y después los resume por chofer y por día.
 - El simulador de #23 manda cientos de pedidos por segundo desde una sola IP: para medir hay que subir `LIMITE_GENERAL_MAX` (ver README, Seguridad).
 - Si algún día hiciera falta escalar más allá de una base, la opción C con Redis (`GEOSEARCH`) es la siguiente. El puerto `UbicacionRepositorio` permite cambiar el adaptador sin tocar el dominio.
 

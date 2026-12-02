@@ -43,6 +43,7 @@ import { RelojSistema } from './infra/reloj-sistema.js';
 import { crearRegistro, type NivelDeLog, type Registro } from './infra/registro.js';
 import { ContrasenasArgon2 } from './infra/seguridad/contrasenas-argon2.js';
 import { TokensJwt } from './infra/seguridad/tokens-jwt.js';
+import { TareaRetencion } from './infra/tareas/retencion.js';
 import { SeguimientoViajes } from './infra/tiempo-real/seguimiento.js';
 
 // El único archivo que crea adaptadores concretos. El resto del código
@@ -74,6 +75,9 @@ export interface Dependencias extends DependenciasAutenticacion {
   // Quién sigue cada viaje en tiempo real (#21). cerrar() y el apagado ordenado
   // cierran sus conexiones.
   seguimiento: SeguimientoViajes;
+  // La retención de las ubicaciones históricas (#22): servidor.ts la arranca
+  // y cerrar() la frena.
+  retencion: TareaRetencion;
   // Escribe los logs en JSON. Va en las dependencias para que los tests
   // puedan leer lo que se escribió.
   registro: Registro;
@@ -82,7 +86,7 @@ export interface Dependencias extends DependenciasAutenticacion {
   // devuelve false. Lo usa /ready.
   baseLista(): Promise<boolean>;
   // Libera lo que haya que liberar al apagar: frena el despachador de eventos
-  // y después cierra el pool de conexiones.
+  // y la retención, y después cierra el pool de conexiones.
   cerrar(): Promise<void>;
 }
 
@@ -174,12 +178,15 @@ export function crearDependencias(opciones: OpcionesComposicion): Dependencias {
       registro,
     });
     const viajes = new ViajeRepositorioMemoria(choferes, outbox);
+    const ubicaciones = new UbicacionRepositorioMemoria(choferes, viajes);
+    const retencion = new TareaRetencion(ubicaciones, reloj, registro);
     return {
       ...comunes,
       usuarios,
       choferes,
       viajes,
-      ubicaciones: new UbicacionRepositorioMemoria(choferes, viajes),
+      ubicaciones,
+      retencion,
       calificaciones: new CalificacionRepositorioMemoria(outbox),
       cobros,
       eventos,
@@ -191,6 +198,7 @@ export function crearDependencias(opciones: OpcionesComposicion): Dependencias {
       cerrar: async () => {
         seguimiento.cerrarTodas();
         await despachador.detener();
+        await retencion.detener();
       },
     };
   }
@@ -220,13 +228,16 @@ export function crearDependencias(opciones: OpcionesComposicion): Dependencias {
     reloj,
     registro,
   });
+  const ubicaciones =
+    opciones.busquedaCercanos === 'ingenua' ? new UbicacionRepositorioPgIngenua(pool) : new UbicacionRepositorioPg(pool);
+  const retencion = new TareaRetencion(ubicaciones, reloj, registro);
   return {
     ...comunes,
     usuarios: new UsuarioRepositorioPg(pool),
     choferes: new ChoferRepositorioPg(pool),
     viajes: new ViajeRepositorioPg(pool),
-    ubicaciones:
-      opciones.busquedaCercanos === 'ingenua' ? new UbicacionRepositorioPgIngenua(pool) : new UbicacionRepositorioPg(pool),
+    ubicaciones,
+    retencion,
     idempotencia: new IdempotenciaRepositorioPg(pool),
     calificaciones: new CalificacionRepositorioPg(pool),
     cobros,
@@ -244,6 +255,7 @@ export function crearDependencias(opciones: OpcionesComposicion): Dependencias {
     cerrar: async () => {
       seguimiento.cerrarTodas();
       await despachador.detener();
+      await retencion.detener();
       await pool.end();
     },
   };

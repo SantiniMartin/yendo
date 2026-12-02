@@ -29,6 +29,8 @@ describe('buscarChoferesCercanos', () => {
       registrar: async () => {},
       ultima: async () => null,
       metrosRecorridos: async () => null,
+      aplicarRetencion: async () => ({ ubicacionesBorradas: 0, diasResumidos: 0 }),
+      resumenesDiarios: async () => [],
       buscarCercanos: async (criterio) => {
         pedido = criterio;
         return [];

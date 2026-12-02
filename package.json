@@ -17,6 +17,7 @@
     "seed": "tsx scripts/seed.ts",
     "simular": "tsx scripts/simular-choferes.ts",
     "medir:carrera": "tsx scripts/medir-carrera.ts",
+    "retencion": "tsx scripts/retencion.ts",
     "ataque:secretos": "tsx scripts/secretos-ataque.ts",
     "ataque:levantar": "docker compose --env-file .env.ataque -f docker-compose.ataque.yml up -d --wait",
     "ataque:reiniciar": "docker compose --env-file .env.ataque -f docker-compose.ataque.yml down -v && npm run ataque:levantar",

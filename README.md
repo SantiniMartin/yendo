@@ -133,6 +133,8 @@ curl -X POST localhost:3000/viajes/6f1c2a54-8d3e-4b7a-9c10-2e5f7a8b9c01/aceptar 
 
 La aplicación del chofer manda su posición cada pocos segundos con `PUT /choferes/:id/ubicacion`. Se guarda la última de cada chofer (tabla `ubicaciones_actuales`, la que se usa para buscar) y todas en el historial (tabla `ubicaciones`, para el seguimiento del viaje en #21).
 
+**Retención (#22):** los puntos del historial se guardan 7 días. Después se resumen en una fila por chofer y por día (puntos, metros, primera y última hora) y se borran. Nunca se tocan los de un chofer con un viaje activo. El servidor la aplica al arrancar y una vez por hora; a mano es `npm run retencion`. La política completa y por qué: [docs/retencion.md](docs/retencion.md).
+
 La búsqueda de cercanos usa PostGIS con un índice espacial (GiST) y `ST_DWithin`: no calcula la distancia a todos los choferes, solo a los que el índice deja dentro del radio. Devuelve los que están **disponibles**, **sin un viaje activo** y que mandaron su ubicación en los **últimos dos minutos**; los que cerraron la aplicación o se quedaron sin señal no aparecen. Por qué PostGIS y no geohash o una estructura en memoria, con mediciones: [ADR-006](docs/adr/0006-busqueda-de-choferes-cercanos.md).
 
 - La ubicación de los choferes es un dato sensible: solo el personal la busca. Las ofertas (#20) van a usar la misma búsqueda desde el servidor.
