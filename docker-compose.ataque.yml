@@ -1,0 +1,122 @@
+# Entorno publicado para el ataque cruzado (#32, enunciado 8 y 10.4).
+#
+# Es un entorno aparte del de desarrollo: otro nombre de proyecto, otra base
+# (en un volumen propio) y otros secretos. Se levanta con:
+#
+#   npm run ataque:secretos    (una sola vez: crea .env.ataque)
+#   npm run ataque:levantar
+#   npm run ataque:verificar
+#
+# Ver docs/entorno-de-ataque.md.
+#
+# Hasta que entre el Dockerfile de #42, la app corre sobre la imagen oficial
+# de Node: el servicio `preparar` copia el código, instala, compila, migra y
+# carga los usuarios del ataque en un volumen, y `api` corre lo compilado desde
+# ese volumen, de solo lectura. Cuando entre #42, `preparar` y `api` se
+# reemplazan por la imagen de la app (y Nginx delante).
+
+name: yendo-ataque
+
+x-node: &node
+  image: node:22-bookworm-slim
+
+services:
+  db:
+    image: postgis/postgis:17-3.5
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: yendo
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?falta en .env.ataque, corré npm run ataque:secretos}
+      POSTGRES_DB: yendo
+    # Sin puertos publicados: la base solo se alcanza desde la red interna.
+    volumes:
+      - datos:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U yendo -d yendo']
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  preparar:
+    <<: *node
+    working_dir: /srv/app
+    environment:
+      DATABASE_URL: postgres://yendo:${POSTGRES_PASSWORD}@db:5432/yendo
+      CONTRASENA_ATACANTE: ${CONTRASENA_ATACANTE:?falta en .env.ataque}
+      CONTRASENA_ADMIN: ${CONTRASENA_ADMIN:?falta en .env.ataque}
+    # Solo lo que hace falta para compilar y migrar: ni .env ni node_modules
+    # de la máquina (los binarios de argon2 de Windows no sirven en Linux).
+    volumes:
+      - ./package.json:/fuente/package.json:ro
+      - ./package-lock.json:/fuente/package-lock.json:ro
+      - ./tsconfig.json:/fuente/tsconfig.json:ro
+      - ./tsconfig.build.json:/fuente/tsconfig.build.json:ro
+      - ./src:/fuente/src:ro
+      - ./scripts:/fuente/scripts:ro
+      - ./db:/fuente/db:ro
+      - app:/srv/app
+    command:
+      - sh
+      - -ec
+      - |
+        find /srv/app -mindepth 1 -delete
+        cp -r /fuente/. /srv/app/
+        npm ci --no-audit --no-fund
+        npm run build
+        npm run setup
+        npx tsx scripts/seed-ataque.ts
+        npm prune --omit=dev --no-audit --no-fund
+    depends_on:
+      db:
+        condition: service_healthy
+
+  api:
+    <<: *node
+    restart: unless-stopped
+    working_dir: /app
+    user: node
+    command: ['node', 'dist/servidor.js']
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      PERSISTENCIA: postgres
+      DATABASE_URL: postgres://yendo:${POSTGRES_PASSWORD}@db:5432/yendo
+      JWT_SECRETO: ${JWT_SECRETO:?falta en .env.ataque}
+      JWT_DURACION_MINUTOS: 60
+      # Las rutas /pruebas provocan errores y demoras a propósito: apagadas.
+      RUTAS_DE_PRUEBA: 'false'
+      # Sin frontend publicado (llega con Nginx en #42): ningún origen.
+      CORS_ORIGENES: ''
+      # Se conectan directo a este contenedor: no hay proxy que agregue
+      # X-Forwarded-For. Con Nginx delante (#42) pasa a 1.
+      PROXIES_DE_CONFIANZA: 0
+      LIMITE_AUTENTICACION_MAX: 10
+      LIMITE_COSTOSOS_MAX: 30
+      LIMITE_GENERAL_MAX: 300
+      LOG_LEVEL: info
+    ports:
+      - '${PUERTO_ATAQUE:-8080}:3000'
+    volumes:
+      - app:/app:ro
+    # El proceso no necesita escribir en disco ni ningún privilegio extra.
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ['CMD', 'node', '-e', "fetch('http://localhost:3000/ready').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    depends_on:
+      db:
+        condition: service_healthy
+      preparar:
+        condition: service_completed_successfully
+
+volumes:
+  datos:
+  app:
