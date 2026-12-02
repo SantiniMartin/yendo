@@ -78,7 +78,7 @@ Desde otra máquina: `npm run ataque:verificar -- http://<ip>:8080`.
 
 ## Congelar
 
-1. Mergear en `main` lo que entra: #66 (historial y panel), #31 (documentación de la API) y #42 (Dockerfile y Nginx), si llegan.
+1. Mergear en `main` lo que entra: #31 (documentación de la API) y #42 (Dockerfile y Nginx), si llega.
 2. Crear el tag sobre ese commit y publicarlo:
    ```bash
    git checkout main && git pull
