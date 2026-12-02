@@ -35,7 +35,6 @@ jobs:
       - run: npm run typecheck
       # Los tres niveles: unitarias, api e integración (contra el servicio db).
       - run: npm test
-      - run: npm run test:integracion
       - run: npm run build
       # El frontend (#43): que compile (TypeScript y Vite).
       - run: npm ci --prefix web
