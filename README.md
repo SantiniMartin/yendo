@@ -241,6 +241,10 @@ Lo que pide el enunciado (4.5), dónde está y cómo se prueba. Los tests están
 - **Consulta (`?clave=valor`):** casi ninguna ruta declara parámetros de consulta, así que cualquiera que llegue se rechaza con 400. La única que declara uno es `/pruebas/lento?ms=`, y también rechaza los demás.
 - **Encabezados:** `Authorization` (formato `Bearer <token>`), `Idempotency-Key` (ver [Idempotencia](#idempotencia)) y `X-Request-Id` (se descarta si no es seguro) se validan donde se usan.
 
+**Prototype pollution.** Un cuerpo con `"__proto__"` o `"constructor": {"prototype": ...}` se rechaza con 400 por la misma razón que cualquier otra clave no declarada: los esquemas son estrictos, y lo que sigue usa el objeto que devuelve el esquema, nunca `req.body`. No hay una lista negra de nombres. `tests/seguridad/prototype-pollution.test.ts` lo prueba en cada ruta con cuerpo, en cada posición (arriba de todo, en un objeto anidado y dentro de una lista) y en la consulta (`?__proto__[rol]=admin`). Después de cada caso comprueba que `Object.prototype` no cambió.
+
+**Inyección SQL.** Ningún dato del pedido entra al texto de una consulta: todos van como parámetros (`$1`, `$2`...). Lo único que se arma con `${...}` en los repositorios son constantes (columnas y números de parámetro). `tests/integracion/inyeccion-sql.test.ts` prueba, contra PostgreSQL, las cargas típicas en el login, en la búsqueda de cercanos, en los ids y en el texto que se guarda. Las cargas son siempre verdadera, comentario, sentencia apilada, `UNION` y demora con `pg_sleep`. Las respuestas son las mismas que con un dato cualquiera, el texto se guarda tal cual, no hay demora y la base queda igual. Si la búsqueda por email armara el SQL pegando el texto, 8 de esos tests fallan (probado a mano).
+
 ### Límite de tasa
 
 Se cuenta por dirección IP, en tres niveles. Pasado el tope responde **429** con el formato de error de la API y los encabezados `RateLimit`, `RateLimit-Policy` y `Retry-After` (segundos a esperar).
