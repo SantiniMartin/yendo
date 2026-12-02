@@ -118,6 +118,8 @@ La búsqueda de cercanos usa PostGIS con un índice espacial (GiST) y `ST_DWithi
 
 ### Simulador de choferes
 
+Las mediciones de la tarea pesada (6.6) y de la carrera principal, con los comandos exactos, están en [docs/mediciones.md](docs/mediciones.md), y la decisión en el [ADR-005](docs/adr/0005-tarea-pesada.md). Además de las ubicaciones y las búsquedas, el simulador pide viajes (`--viajes-por-segundo`), mide `/health` (`--health-por-segundo`) y, si el servidor corre con `RUTAS_DE_PRUEBA=true`, lee su lag del event loop y su memoria (`GET /pruebas/metricas`). La carrera se mide con `npm run medir:carrera`.
+
 `scripts/simular-choferes.ts` (#23) pone a cientos de choferes a mandar su ubicación al servidor real mientras un operador busca choferes cercanos, y al final muestra cuántos pedidos salieron bien y los tiempos de respuesta (p50, p95, p99). Cada chofer arranca en un punto al azar de la ciudad y se mueve a 30 km/h.
 
 ```bash
