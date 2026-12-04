@@ -15,6 +15,7 @@ import { RelojFijo } from '../../src/infra/memoria/reloj-fijo.js';
 import { UbicacionRepositorioMemoria } from '../../src/infra/memoria/ubicacion-repositorio-memoria.js';
 import { UsuarioRepositorioMemoria } from '../../src/infra/memoria/usuario-repositorio-memoria.js';
 import { ViajeRepositorioMemoria } from '../../src/infra/memoria/viaje-repositorio-memoria.js';
+import { crearMetricas } from '../../src/infra/metricas.js';
 import { crearRegistro } from '../../src/infra/registro.js';
 import { TokensJwt } from '../../src/infra/seguridad/tokens-jwt.js';
 import { TareaRetencion } from '../../src/infra/tareas/retencion.js';
@@ -67,6 +68,8 @@ export function dependenciasDePrueba(): Dependencias & {
     pagos,
     distancias: new DistanciasLineaRecta(),
     registro,
+    // Sin las del proceso: cada test arrancaría sus propios medidores de Node.
+    metricas: crearMetricas({ delProceso: false }),
     parametrosTarifa: PARAMETROS_TARIFA_POR_DEFECTO,
     baseLista: async () => true,
     cerrar: async () => {},

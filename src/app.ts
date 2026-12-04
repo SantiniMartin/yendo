@@ -1,6 +1,7 @@
 import express from 'express';
 import type { Dependencias } from './composicion.js';
 import { manejarErrores, rutaNoEncontrada } from './infra/http/errores.js';
+import { marcarPrefijo, medirPedidos } from './infra/http/metricas.js';
 import { asignarRequestId, registrarPedidos } from './infra/http/pedido.js';
 import { rutasAuth } from './infra/http/rutas-auth.js';
 import { rutasPruebas } from './infra/http/rutas-pruebas.js';
@@ -52,6 +53,8 @@ export function crearApp(dependencias: Dependencias, opciones: OpcionesApp = {})
   // registrados.
   app.use(asignarRequestId);
   app.use(registrarPedidos(dependencias.registro));
+  // Las métricas (#45), por la misma razón: también cuentan los 429 y los 400.
+  app.use(medirPedidos(dependencias.metricas));
 
   // Límite de tasa. Antes de leer el cuerpo: a un pedido rechazado no se le
   // gasta trabajo. El general vale para todo; el de autenticación suma un tope
@@ -65,11 +68,12 @@ export function crearApp(dependencias: Dependencias, opciones: OpcionesApp = {})
   app.use(express.json({ limit: '10kb' }));
 
   app.use(rutasSalud(dependencias));
-  if (opciones.rutasDePrueba) app.use('/pruebas', rutasPruebas(dependencias.pagos));
-  app.use('/auth', rutasAuth(dependencias));
-  app.use('/usuarios', rutasUsuarios(dependencias));
-  app.use('/choferes', rutasChoferes(dependencias));
-  app.use('/viajes', rutasViajes(dependencias));
+  if (opciones.rutasDePrueba) app.use('/pruebas', marcarPrefijo('/pruebas'), rutasPruebas(dependencias.pagos));
+  // marcarPrefijo: para que las métricas sepan la ruta completa ('/viajes/:id').
+  app.use('/auth', marcarPrefijo('/auth'), rutasAuth(dependencias));
+  app.use('/usuarios', marcarPrefijo('/usuarios'), rutasUsuarios(dependencias));
+  app.use('/choferes', marcarPrefijo('/choferes'), rutasChoferes(dependencias));
+  app.use('/viajes', marcarPrefijo('/viajes'), rutasViajes(dependencias));
 
   // Los dos últimos, en este orden: una ruta que no existe y el manejador
   // único que recibe los errores de todas las rutas.

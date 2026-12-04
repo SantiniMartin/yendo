@@ -35,7 +35,28 @@ describe('leerConfig', () => {
       tarifa: PARAMETROS_TARIFA_POR_DEFECTO,
       busquedaCercanos: 'indice',
       ventanaCalificacionHoras: 24,
+      puertoMetricas: 0,
+      archivoLog: undefined,
     });
+  });
+
+  it('lee el puerto de las métricas y el archivo de los logs (#45)', () => {
+    const config = leerConfig({ ...BASE, METRICAS_PUERTO: '9464', LOG_ARCHIVO: 'logs/yendo.log' });
+
+    expect(config.puertoMetricas).toBe(9464);
+    expect(config.archivoLog).toBe('logs/yendo.log');
+  });
+
+  it('LOG_ARCHIVO vacía es lo mismo que sin definir', () => {
+    expect(leerConfig({ ...BASE, LOG_ARCHIVO: '' }).archivoLog).toBeUndefined();
+  });
+
+  it('rechaza las métricas en el mismo puerto que la API', () => {
+    expect(mensajeDeError({ ...BASE, PORT: '3000', METRICAS_PUERTO: '3000' })).toContain('METRICAS_PUERTO');
+  });
+
+  it('rechaza un puerto de métricas fuera de rango', () => {
+    expect(mensajeDeError({ ...BASE, METRICAS_PUERTO: '70000' })).toContain('METRICAS_PUERTO');
   });
 
   it('convierte el texto de las variables en números', () => {

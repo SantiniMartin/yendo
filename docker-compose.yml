@@ -21,5 +21,64 @@ services:
       timeout: 5s
       retries: 30
 
+  # Grafana Alloy (#45, docs/observabilidad.md): lee las métricas y los logs de
+  # Yendo y los manda a Grafana Cloud. Está en un perfil aparte: `docker compose
+  # up` no lo levanta, así que sin una cuenta de Grafana todo funciona igual.
+  # Se levanta con `npm run observabilidad:levantar`.
+  alloy:
+    image: grafana/alloy:v1.21.3
+    profiles: [observabilidad]
+    command:
+      - run
+      - --server.http.listen-addr=0.0.0.0:12345
+      - --storage.path=/var/lib/alloy/data
+      - /etc/alloy/config.alloy
+    # Los datos de la cuenta salen de .env (que no se sube). Sin valor por
+    # defecto que falle: así un .env sin ellos no rompe `docker compose up`.
+    environment:
+      GRAFANA_CLOUD_PROMETHEUS_URL: ${GRAFANA_CLOUD_PROMETHEUS_URL:-}
+      GRAFANA_CLOUD_PROMETHEUS_USUARIO: ${GRAFANA_CLOUD_PROMETHEUS_USUARIO:-}
+      GRAFANA_CLOUD_LOKI_URL: ${GRAFANA_CLOUD_LOKI_URL:-}
+      GRAFANA_CLOUD_LOKI_USUARIO: ${GRAFANA_CLOUD_LOKI_USUARIO:-}
+      GRAFANA_CLOUD_TOKEN: ${GRAFANA_CLOUD_TOKEN:-}
+      YENDO_METRICAS: ${YENDO_METRICAS:-host.docker.internal:9464}
+      YENDO_ENTORNO: ${YENDO_ENTORNO:-desarrollo}
+    volumes:
+      - ./observabilidad/config.alloy:/etc/alloy/config.alloy:ro
+      # Los logs que escribe el servidor con LOG_ARCHIVO=logs/yendo.log.
+      - ./logs:/var/log/yendo:ro
+      # Dónde recuerda hasta qué línea leyó: al reiniciarse no manda todo de nuevo.
+      - datos-alloy:/var/lib/alloy/data
+    # Para llegar desde el contenedor al servidor que corre en la máquina
+    # (npm run dev). En Docker Desktop ya existe; en Linux hace falta esto.
+    extra_hosts:
+      - 'host.docker.internal:host-gateway'
+    # La página de Alloy, para ver si lee y envía bien: http://localhost:12345.
+    # Solo desde la propia máquina.
+    ports:
+      - '127.0.0.1:12345:12345'
+
+  # k6 (docs/pruebas-de-carga.md): genera carga contra la API. Perfil aparte,
+  # como Alloy: solo corre con `npm run carga`. Con `npm run carga:grafana`
+  # manda además sus números a Grafana Cloud, con la misma cuenta que Alloy.
+  k6:
+    image: grafana/k6:2.4.0
+    profiles: [carga]
+    environment:
+      API_URL: ${K6_API_URL:-http://host.docker.internal:3000}
+      USUARIOS: ${K6_USUARIOS:-20}
+      DURACION: ${K6_DURACION:-1m}
+      # Para la salida a Grafana Cloud (-o experimental-prometheus-rw).
+      K6_PROMETHEUS_RW_SERVER_URL: ${GRAFANA_CLOUD_PROMETHEUS_URL:-}
+      K6_PROMETHEUS_RW_USERNAME: ${GRAFANA_CLOUD_PROMETHEUS_USUARIO:-}
+      K6_PROMETHEUS_RW_PASSWORD: ${GRAFANA_CLOUD_TOKEN:-}
+      # Además del promedio, manda estos percentiles de cada duración.
+      K6_PROMETHEUS_RW_TREND_STATS: p(50),p(95),p(99),max
+    volumes:
+      - ./k6:/scripts:ro
+    extra_hosts:
+      - 'host.docker.internal:host-gateway'
+
 volumes:
   datos-db:
+  datos-alloy:

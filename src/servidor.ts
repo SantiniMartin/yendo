@@ -3,6 +3,7 @@ import { crearApp } from './app.js';
 import { crearApagado } from './apagado.js';
 import { crearDependencias } from './composicion.js';
 import { ConfiguracionInvalida, leerConfig, type Config } from './config.js';
+import { crearAppMetricas } from './infra/http/metricas.js';
 
 // Punto de entrada: lee la configuración, arma todo y se pone a escuchar.
 // Lo que se puede probar sin abrir un puerto está en app.ts, config.ts y apagado.ts.
@@ -50,6 +51,21 @@ const servidor = app.listen(config.puerto, (error) => {
   // Y la retención de las ubicaciones viejas (#22), una vez por hora.
   dependencias.retencion.iniciar();
 });
+
+// Las métricas para Grafana Alloy (#45), en un puerto aparte del público. Si
+// no se puede abrir, se avisa y el servidor sigue: la observabilidad nunca
+// impide atender pedidos.
+if (config.puertoMetricas !== 0) {
+  const metricas = crearAppMetricas(dependencias.metricas).listen(config.puertoMetricas, (error) => {
+    if (error) {
+      registro.warn({ err: error, puerto: config.puertoMetricas }, 'no se pudo abrir el puerto de métricas: sigo sin ellas');
+      return;
+    }
+    registro.info({ puerto: config.puertoMetricas }, 'métricas en /metrics');
+  });
+  // No mantiene vivo el proceso: al apagar, alcanza con cerrar la API.
+  metricas.unref();
+}
 
 // SIGTERM la manda Docker al parar el contenedor; SIGINT es Ctrl+C.
 const apagar = crearApagado({

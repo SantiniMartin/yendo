@@ -7,6 +7,12 @@ export default tseslint.config(
   js.configs.recommended,
   tseslint.configs.recommended,
   {
+    // Los scripts de k6 (docs/pruebas-de-carga.md) no corren en Node sino en
+    // k6, que define sus propias variables globales.
+    files: ['k6/**/*.js'],
+    languageOptions: { globals: { __ENV: 'readonly', __VU: 'readonly', __ITER: 'readonly' } },
+  },
+  {
     // Arquitectura hexagonal: el dominio solo conoce sus puertos. Express, pg
     // y el resto de la infraestructura entran por los adaptadores de src/infra.
     files: ['src/dominio/**/*.ts'],

@@ -1,0 +1,87 @@
+// Grafana Alloy (#45, ADR-011): junta las métricas y los logs de Yendo y los
+// manda a Grafana Cloud. Corre en su propio contenedor (docker-compose.yml,
+// perfil "observabilidad"). El servidor no sabe que existe: Alloy va a buscar
+// los datos, así que si Alloy no corre, Yendo funciona igual.
+//
+// Los datos de la cuenta salen de variables de entorno (.env), nunca de este
+// archivo: ver docs/observabilidad.md.
+
+// ---------------------------------------------------------------------------
+// Métricas: Prometheus
+// ---------------------------------------------------------------------------
+
+// Cada 15 segundos lee GET /metrics del puerto interno de métricas del
+// servidor (METRICAS_PUERTO). YENDO_METRICAS dice dónde está: por defecto, el
+// servidor de `npm run dev`, que corre en la máquina y no en Docker.
+prometheus.scrape "yendo" {
+  targets = [{
+    "__address__" = coalesce(sys.env("YENDO_METRICAS"), "host.docker.internal:9464"),
+    "job"         = "yendo",
+    "entorno"     = coalesce(sys.env("YENDO_ENTORNO"), "desarrollo"),
+  }]
+  scrape_interval = "15s"
+  forward_to      = [prometheus.remote_write.grafana_cloud.receiver]
+}
+
+prometheus.remote_write "grafana_cloud" {
+  endpoint {
+    url = sys.env("GRAFANA_CLOUD_PROMETHEUS_URL")
+
+    basic_auth {
+      username = sys.env("GRAFANA_CLOUD_PROMETHEUS_USUARIO")
+      password = sys.env("GRAFANA_CLOUD_TOKEN")
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Logs: Loki
+// ---------------------------------------------------------------------------
+
+// Las líneas de JSON que escribe pino en el archivo de LOG_ARCHIVO. La carpeta
+// logs/ del proyecto se monta en /var/log/yendo (docker-compose.yml).
+local.file_match "yendo" {
+  path_targets = [{
+    "__path__" = "/var/log/yendo/*.log",
+    "job"      = "yendo",
+    "entorno"  = coalesce(sys.env("YENDO_ENTORNO"), "desarrollo"),
+  }]
+}
+
+loki.source.file "yendo" {
+  targets    = local.file_match.yendo.targets
+  forward_to = [loki.process.yendo.receiver]
+}
+
+// Saca del JSON solo el nivel (info, warn, error) y lo pone como etiqueta, para
+// filtrar rápido los errores. El resto (requestId, ruta, estado...) se queda en
+// la línea: en Grafana se lee con `| json`. Como en las métricas, una etiqueta
+// con muchos valores distintos (el requestId) llenaría la cuota de Loki.
+loki.process "yendo" {
+  stage.json {
+    expressions = { nivel = "level", hora = "time" }
+  }
+
+  // La hora del evento es la que escribió pino, no la de cuando Alloy leyó la línea.
+  stage.timestamp {
+    source = "hora"
+    format = "RFC3339"
+  }
+
+  stage.labels {
+    values = { nivel = "" }
+  }
+
+  forward_to = [loki.write.grafana_cloud.receiver]
+}
+
+loki.write "grafana_cloud" {
+  endpoint {
+    url = sys.env("GRAFANA_CLOUD_LOKI_URL")
+
+    basic_auth {
+      username = sys.env("GRAFANA_CLOUD_LOKI_USUARIO")
+      password = sys.env("GRAFANA_CLOUD_TOKEN")
+    }
+  }
+}

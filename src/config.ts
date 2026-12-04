@@ -36,6 +36,12 @@ export interface Config {
   busquedaCercanos: BusquedaCercanos;
   // Cuántas horas después de finalizar el viaje se puede calificar (#25).
   ventanaCalificacionHoras: number;
+  // El puerto interno donde se exponen las métricas para Grafana Alloy (#45).
+  // 0: apagado, no se abre ningún puerto.
+  puertoMetricas: number;
+  // Un archivo donde copiar los logs, para que Alloy los lea (#45). Sin
+  // definir: solo la salida estándar.
+  archivoLog?: string;
 }
 
 // Un origen es como http://localhost:5173: protocolo, servidor y puerto, sin
@@ -120,12 +126,23 @@ const esquema = z
       .enum(BUSQUEDAS_CERCANOS, { error: `tiene que ser ${BUSQUEDAS_CERCANOS.join(' o ')}` })
       .default('indice'),
     CALIFICACION_VENTANA_HORAS: entero(VENTANA_CALIFICACION_HORAS_POR_DEFECTO, 1),
+    // 0 (por defecto) la apaga. No puede ser el mismo que PORT (ver abajo).
+    METRICAS_PUERTO: entero(0, 0).pipe(z.number().max(65535, 'tiene que estar entre 0 y 65535')),
+    // Vacía es lo mismo que sin definir: solo la consola.
+    LOG_ARCHIVO: z
+      .string()
+      .optional()
+      .transform((archivo) => archivo?.trim() || undefined),
     LOG_LEVEL: z.enum(NIVELES_DE_LOG, { error: `tiene que ser ${NIVELES_DE_LOG.join(', ')}` }).default('info'),
   })
   // Una regla que mira dos variables a la vez.
   .refine((datos) => datos.PERSISTENCIA !== 'postgres' || datos.DATABASE_URL !== undefined, {
     path: ['DATABASE_URL'],
     error: 'es obligatoria cuando PERSISTENCIA es postgres',
+  })
+  .refine((datos) => datos.METRICAS_PUERTO !== datos.PORT, {
+    path: ['METRICAS_PUERTO'],
+    error: 'tiene que ser distinto de PORT: las métricas no van en el puerto público',
   });
 
 // Se lanza cuando la configuración no es válida. El mensaje lista todas las
@@ -171,5 +188,7 @@ export function leerConfig(entorno: NodeJS.ProcessEnv = process.env): Config {
     },
     busquedaCercanos: datos.BUSQUEDA_CERCANOS,
     ventanaCalificacionHoras: datos.CALIFICACION_VENTANA_HORAS,
+    puertoMetricas: datos.METRICAS_PUERTO,
+    archivoLog: datos.LOG_ARCHIVO,
   };
 }

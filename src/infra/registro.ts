@@ -35,3 +35,16 @@ export function crearRegistro(nivel: NivelDeLog = 'info', destino?: DestinationS
     destino,
   );
 }
+
+// La salida estándar y, además, un archivo (#45). Grafana Alloy lee ese
+// archivo y manda las líneas a Grafana Cloud. Hace falta cuando el servidor
+// corre fuera de Docker (npm run dev); dentro de un contenedor, Alloy puede
+// leer directamente lo que el contenedor escribe en stdout.
+//
+// Crea la carpeta si no existe. El nivel lo decide el registro, no cada salida.
+export function salidaConArchivo(archivo: string): DestinationStream {
+  return pino.multistream([
+    { level: 'trace', stream: process.stdout },
+    { level: 'trace', stream: pino.destination({ dest: archivo, mkdir: true }) },
+  ]);
+}

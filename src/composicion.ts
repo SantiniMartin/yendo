@@ -39,8 +39,9 @@ import { PagosSimulados } from './infra/memoria/pagos-simulados.js';
 import { UbicacionRepositorioMemoria } from './infra/memoria/ubicacion-repositorio-memoria.js';
 import { UsuarioRepositorioMemoria } from './infra/memoria/usuario-repositorio-memoria.js';
 import { ViajeRepositorioMemoria } from './infra/memoria/viaje-repositorio-memoria.js';
+import { crearMetricas, type Metricas } from './infra/metricas.js';
 import { RelojSistema } from './infra/reloj-sistema.js';
-import { crearRegistro, type NivelDeLog, type Registro } from './infra/registro.js';
+import { crearRegistro, salidaConArchivo, type NivelDeLog, type Registro } from './infra/registro.js';
 import { ContrasenasArgon2 } from './infra/seguridad/contrasenas-argon2.js';
 import { TokensJwt } from './infra/seguridad/tokens-jwt.js';
 import { TareaRetencion } from './infra/tareas/retencion.js';
@@ -81,6 +82,10 @@ export interface Dependencias extends DependenciasAutenticacion {
   // Escribe los logs en JSON. Va en las dependencias para que los tests
   // puedan leer lo que se escribió.
   registro: Registro;
+  // Las métricas en formato Prometheus (#45): las anota app.ts en cada pedido
+  // y las expone servidor.ts en el puerto interno. Van en las dependencias por
+  // lo mismo que el registro: los tests las leen.
+  metricas: Metricas;
   // Responde si la base contesta y tiene todas las migraciones aplicadas. Sin
   // base (modo memoria) siempre es true. Nunca lanza un error: si algo falla,
   // devuelve false. Lo usa /ready.
@@ -108,6 +113,9 @@ export interface OpcionesComposicion {
   jwtDuracionMinutos: number;
   // Cuánto detalle se escribe en los logs. Por defecto 'info'.
   nivelLog?: NivelDeLog;
+  // Si está, los logs se escriben además en este archivo, para que Grafana
+  // Alloy los lea cuando el servidor corre fuera de Docker (#45).
+  archivoLog?: string;
   // Los parámetros de la tarifa. Por defecto, PARAMETROS_TARIFA_POR_DEFECTO.
   tarifa?: ParametrosTarifa;
   // Por defecto, 'indice'.
@@ -145,7 +153,10 @@ export function armarEventos(partes: {
 
 export function crearDependencias(opciones: OpcionesComposicion): Dependencias {
   const reloj = new RelojSistema();
-  const registro = crearRegistro(opciones.nivelLog);
+  const registro = crearRegistro(
+    opciones.nivelLog,
+    opciones.archivoLog ? salidaConArchivo(opciones.archivoLog) : undefined,
+  );
 
   // Por ahora no hay notificador real (llega con #21) ni proveedor de pagos
   // (el cobro es simulado): los dos modos usan los mismos.
@@ -157,6 +168,7 @@ export function crearDependencias(opciones: OpcionesComposicion): Dependencias {
     pagos,
     distancias: new DistanciasLineaRecta(),
     registro,
+    metricas: crearMetricas(),
     parametrosTarifa: opciones.tarifa ?? PARAMETROS_TARIFA_POR_DEFECTO,
     ventanaCalificacionHoras: opciones.ventanaCalificacionHoras ?? VENTANA_CALIFICACION_HORAS_POR_DEFECTO,
     contrasenas: new ContrasenasArgon2(),

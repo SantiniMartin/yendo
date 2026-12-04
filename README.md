@@ -38,14 +38,17 @@ Por ser un grupo de dos, nos eximimos de **un** requisito de 6.5: **las ofertas 
 | Documento | Qué tiene |
 |---|---|
 | [PRUEBAS.md](PRUEBAS.md) | La guía de pruebas para la corrección: qué hacer y qué se tiene que ver, caso por caso |
+| [docs/mapa-del-codigo.md](docs/mapa-del-codigo.md) | Para quien recién llega: qué hace cada archivo y con cuáles se relaciona, con un mapa mental y diagramas |
 | [docs/api.md](docs/api.md) | Todos los endpoints, con sus códigos de respuesta y errores |
 | [docs/modelo.md](docs/modelo.md) | El modelo de dominio: entidades, invariantes y estados, con un diagrama |
 | [docs/viajes.md](docs/viajes.md) | Cómo funcionan los viajes por dentro y las reglas para no romper la aceptación |
 | [docs/mediciones.md](docs/mediciones.md) | Las mediciones de la tarea pesada (lag del event loop, p95 de la asignación) y de la carrera principal, con hipótesis y comandos |
+| [docs/observabilidad.md](docs/observabilidad.md) | Grafana Cloud: cómo crear la cuenta, conectar el proyecto con Alloy e importar el tablero (#45) |
+| [docs/pruebas-de-carga.md](docs/pruebas-de-carga.md) | Pruebas de carga con k6 (`npm run carga`) y cómo verlas en Grafana |
 | [docs/retencion.md](docs/retencion.md) | La política de retención de las ubicaciones históricas (#22) |
 | [docs/ataque.md](docs/ataque.md) | La bitácora de ataque y las respuestas a los hallazgos (sección 8) |
 | [docs/entorno-de-ataque.md](docs/entorno-de-ataque.md) y [docs/guia-grupo-atacante.md](docs/guia-grupo-atacante.md) | El entorno publicado para el grupo atacante y la guía que se le entrega |
-| [docs/adr/](docs/adr/) | Las decisiones de arquitectura: 001 módulos, 002 persistencia, 003 autenticación, 004 aceptación sin doble asignación, 005 tarea pesada, 006 búsqueda de cercanos, 007 eventos con outbox, 009 promedio y orden de candidatos, 010 saga del cobro, 013 tiempo real con SSE |
+| [docs/adr/](docs/adr/) | Las decisiones de arquitectura: 001 módulos, 002 persistencia, 003 autenticación, 004 aceptación sin doble asignación, 005 tarea pesada, 006 búsqueda de cercanos, 007 eventos con outbox, 009 promedio y orden de candidatos, 010 saga del cobro, 011 observabilidad, 013 tiempo real con SSE |
 
 ### Usuarios de prueba
 

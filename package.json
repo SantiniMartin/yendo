@@ -24,6 +24,11 @@
     "ataque:bajar": "docker compose --env-file .env.ataque -f docker-compose.ataque.yml down",
     "ataque:logs": "docker compose --env-file .env.ataque -f docker-compose.ataque.yml logs -f api",
     "ataque:verificar": "tsx scripts/verificar-entorno.ts",
+    "observabilidad:levantar": "docker compose --profile observabilidad up -d alloy",
+    "observabilidad:bajar": "docker compose --profile observabilidad stop alloy",
+    "observabilidad:logs": "docker compose logs -f alloy",
+    "carga": "docker compose run --rm k6 run /scripts/carga.js",
+    "carga:grafana": "docker compose run --rm k6 run -o experimental-prometheus-rw /scripts/carga.js",
     "demo": "tsx scripts/demo.ts",
     "test": "vitest run",
     "test:rapido": "vitest run --project unitarias --project api",
@@ -41,6 +46,7 @@
     "jose": "6.2.15",
     "pg": "8.23.1",
     "pino": "10.4.0",
+    "prom-client": "15.1.3",
     "zod": "4.6.7"
   },
   "devDependencies": {
