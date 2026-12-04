@@ -106,6 +106,7 @@ Todas las rutas, salvo registro, login, `/health` y `/ready`, piden `Authorizati
 | GET | `/viajes/mios` | pasajero, chofer | Historial: sus últimos 50 viajes, del más nuevo al más viejo |
 | GET | `/viajes/solicitados` | chofer | Los viajes que esperan chofer (20 como máximo), hasta que existan las ofertas (#20) |
 | GET | `/viajes/activos` | operador, admin | Panel: los viajes que todavía no terminaron |
+| GET | `/viajes/recientes` | operador, admin | Historial del panel: los últimos 50 viajes de todos, en cualquier estado |
 | POST | `/viajes/:id/cancelar-operador` | operador, admin | `{ "motivo": "...", "aPedidoDe": "pasajero" \| "chofer" }`. Cancela desde cualquier estado no final, incluso en curso |
 | GET | `/viajes/:id` | Su pasajero, su chofer, operador, admin | Datos del viaje y su historial |
 | GET | `/viajes/:id/seguimiento` | Los mismos que pueden ver el viaje | Tiempo real con Server-Sent Events: estado y ubicación del chofer. Ver [Tiempo real](#tiempo-real) |

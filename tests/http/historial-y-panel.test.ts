@@ -85,6 +85,23 @@ describe('historial y panel del operador', () => {
     });
   });
 
+  describe('GET /viajes/recientes', () => {
+    it('el operador ve los últimos viajes de todos, también los terminados', async () => {
+      const cancelado = await contexto.crearViaje(otroPasajero);
+      await post(`/viajes/${cancelado.id}/cancelar`, otroPasajero, { motivo: 'Ya no' });
+
+      const respuesta = await get('/viajes/recientes', operador);
+
+      expect(respuesta.status).toBe(200);
+      expect(ids(respuesta)).toEqual([cancelado.id, viaje.id]);
+    });
+
+    it('un pasajero o un chofer no lo ven: 403', async () => {
+      expect((await get('/viajes/recientes', pasajero)).status).toBe(403);
+      expect((await get('/viajes/recientes', chofer)).status).toBe(403);
+    });
+  });
+
   describe('POST /viajes/:id/cancelar-operador', () => {
     it('cancela a pedido del chofer, con motivo, aunque el viaje esté en curso', async () => {
       for (const paso of ['aceptar', 'en-camino', 'iniciar']) await post(`/viajes/${viaje.id}/${paso}`, chofer);

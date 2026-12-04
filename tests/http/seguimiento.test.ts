@@ -1,3 +1,4 @@
+import http from 'node:http';
 import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Viaje } from '../../src/dominio/viaje.js';
@@ -169,6 +170,37 @@ describe('GET /viajes/:id/seguimiento', () => {
     const tercera = await seguir(pasajero);
 
     expect(tercera.estado).toBe(429);
+  });
+
+  it('si el cliente se va mientras se busca el viaje, la conexión no queda contada', async () => {
+    // La búsqueda del viaje tarda: el cliente corta en el medio. Pasa en la
+    // web con cada recarga (y en desarrollo, React abre y cierra el
+    // seguimiento al montar). Antes quedaba contada para siempre y, después de
+    // unas cuantas, el usuario recibía 429.
+    const viajes = contexto.deps.viajes;
+    const buscarPorId = viajes.buscarPorId.bind(viajes);
+    let avisarQueEmpezo!: () => void;
+    const empezo = new Promise<void>((resolver) => (avisarQueEmpezo = resolver));
+    let soltar!: () => void;
+    const demora = new Promise<void>((resolver) => (soltar = resolver));
+    viajes.buscarPorId = async (id: string) => {
+      avisarQueEmpezo();
+      await demora;
+      return buscarPorId(id);
+    };
+
+    const pedido = http.get(`${servidor.url}/viajes/${viaje.id}/seguimiento`, {
+      headers: { Authorization: `Bearer ${pasajero.token}` },
+    });
+    pedido.on('error', () => {});
+    await empezo;
+    pedido.destroy();
+    await new Promise((resolver) => setTimeout(resolver, 20));
+    viajes.buscarPorId = buscarPorId;
+    soltar();
+    await new Promise((resolver) => setTimeout(resolver, 50));
+
+    expect(contexto.deps.seguimiento.cantidad()).toBe(0);
   });
 
   it('manda un latido para que la conexión no parezca muerta', async () => {

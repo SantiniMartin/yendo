@@ -85,6 +85,7 @@ Todas las rutas reciben y devuelven JSON. Salvo registro, login, `/health` y `/r
 | GET | `/viajes/mios` | pasajero, chofer | | 200 `{ viajes }`: sus últimos 50 |
 | GET | `/viajes/solicitados` | chofer | | 200 `{ viajes }`: los que esperan chofer |
 | GET | `/viajes/activos` | operador, admin | | 200 `{ viajes }`: los que no terminaron |
+| GET | `/viajes/recientes` | operador, admin | | 200 `{ viajes }`: los últimos 50, en cualquier estado |
 | GET | `/viajes/:id` | Su pasajero, su chofer, operador, admin | | 200 (con `cobro`), 404 |
 | GET | `/viajes/:id/seguimiento` | Ídem | | 200 `text/event-stream` (ver abajo), 404, 429 |
 | POST | `/viajes/:id/aceptar` | chofer habilitado y disponible | | 200, 403, 404, 409 |

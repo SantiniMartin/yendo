@@ -23,8 +23,11 @@ export function Login({ alEntrar }: { alEntrar: (sesion: Sesion) => void }) {
   }
 
   return (
-    <form onSubmit={entrar} className="tarjeta mx-auto max-w-sm space-y-4">
-      <h2 className="text-lg font-semibold">Iniciar sesión</h2>
+    <form onSubmit={entrar} className="tarjeta mx-auto mt-6 max-w-sm space-y-4 p-6">
+      <div className="text-center">
+        <img src="/logo-completo.png" alt="Yendo" className="mx-auto w-40" />
+        <p className="text-sm text-slate-500">Moverte por Resistencia, sin vueltas.</p>
+      </div>
       <label className="block space-y-1">
         <span className="text-sm text-slate-600">Email</span>
         <input className="campo" type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
@@ -34,7 +37,7 @@ export function Login({ alEntrar }: { alEntrar: (sesion: Sesion) => void }) {
         <input className="campo" type="password" value={contrasena} onChange={(e) => setContrasena(e.target.value)} />
       </label>
       {error && <p className="text-sm text-red-600">{error}</p>}
-      <button className="boton w-full" disabled={enviando}>
+      <button className="boton-grande w-full" disabled={enviando}>
         {enviando ? 'Entrando…' : 'Entrar'}
       </button>
       <p className="text-xs text-slate-500">

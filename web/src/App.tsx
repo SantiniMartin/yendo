@@ -48,33 +48,44 @@ export function App() {
     }
   }
 
+  const esPersonal = sesion?.usuario.rol === 'operador' || sesion?.usuario.rol === 'admin';
+
   return (
-    <div className="min-h-screen">
+    // El chofer maneja: toda su pantalla es oscura, para no encandilar de noche.
+    <div className={`min-h-screen ${sesion?.usuario.rol === 'chofer' ? 'bg-tinta-900' : ''}`}>
       {!conectado && (
-        <div className="sticky top-0 z-10 bg-amber-500 px-4 py-2 text-center text-sm font-medium text-white">
+        <div className="sticky top-0 z-30 bg-amber-500 px-4 py-2 text-center text-sm font-medium text-white">
           Sin conexión, reintentando… Lo que hagas se manda cuando vuelva.
         </div>
       )}
-      <header className="border-b border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-3xl items-center justify-between px-4 py-3">
-          <h1 className="text-xl font-bold text-emerald-700">Yendo</h1>
+      <header className="sticky top-0 z-20 bg-marca-500 text-tinta-900 shadow-sm">
+        <div className={`mx-auto flex items-center justify-between px-4 py-3 ${esPersonal ? 'max-w-5xl' : 'max-w-xl'}`}>
+          <h1 className="flex items-center gap-2 text-2xl font-extrabold tracking-tight">
+            <img src="/logo.png" alt="" className="h-9 w-9 rounded-xl ring-2 ring-tinta-900/10" />
+            yendo
+          </h1>
           {sesion && (
-            <div className="flex items-center gap-3 text-sm">
-              <span className="text-slate-600">
-                {sesion.usuario.nombre} · {sesion.usuario.rol}
+            <div className="flex items-center gap-2 text-sm">
+              <span className="grid h-8 w-8 place-items-center rounded-full bg-tinta-900 font-semibold text-marca-500">
+                {sesion.usuario.nombre.charAt(0)}
               </span>
-              <button className="boton-secundario py-1" onClick={() => entrar(null)}>
+              <span className="hidden leading-tight sm:block">
+                {sesion.usuario.nombre}
+                <span className="block text-xs capitalize text-tinta-700">{sesion.usuario.rol}</span>
+              </span>
+              <button className="ml-1 rounded-lg px-2 py-1 font-medium text-tinta-800 hover:bg-tinta-900/10" onClick={() => entrar(null)}>
                 Salir
               </button>
             </div>
           )}
         </div>
       </header>
-      <main className="mx-auto max-w-3xl px-4 py-6">
+      {/* El panel del personal usa más ancho: tiene lista y detalle lado a lado. */}
+      <main className={`mx-auto px-4 py-5 ${esPersonal ? 'max-w-5xl' : 'max-w-xl'}`}>
         {!sesion && <Login alEntrar={entrar} />}
         {sesion?.usuario.rol === 'pasajero' && <Pasajero sesion={sesion} />}
         {sesion?.usuario.rol === 'chofer' && <Chofer sesion={sesion} />}
-        {(sesion?.usuario.rol === 'operador' || sesion?.usuario.rol === 'admin') && <Operador />}
+        {(sesion?.usuario.rol === 'operador' || sesion?.usuario.rol === 'admin') && <Operador sesion={sesion} />}
       </main>
     </div>
   );

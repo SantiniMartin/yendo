@@ -68,6 +68,11 @@ export function abrirSse(res: Response, opciones: OpcionesSse): CanalSse {
   };
   // 'close' de la respuesta: se cerró la conexión, la cerremos nosotros o no.
   res.on('close', terminar);
+  // Si el cliente se fue antes de llegar acá (mientras la ruta esperaba a la
+  // base), 'close' ya pasó y no se va a repetir: se termina ahora. Sin esto, la
+  // conexión quedaría contada para siempre y el usuario, después de unas
+  // cuantas, recibiría 429 demasiadas_conexiones.
+  if (!res.socket || res.socket.destroyed) terminar();
 
   return {
     enviar(mensaje) {

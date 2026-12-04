@@ -24,6 +24,7 @@ import {
   historialDe,
   viajesSolicitados,
   viajesEnCurso,
+  viajesRecientes,
   solicitarViaje,
   type DependenciasViajes,
 } from '../../dominio/operaciones-viaje.js';
@@ -119,6 +120,13 @@ export function rutasViajes(
     res.json({ viajes: (await viajesEnCurso(deps)).map(viajePublico) });
   });
 
+  // Historial del operador: los últimos 50 viajes de todos, en cualquier estado.
+  rutas.get('/recientes', async (_req, res) => {
+    if (!puedeAtenderViajes(usuarioAutenticado(res))) return responderError(res, 403, 'sin_permiso', SIN_PERMISO);
+
+    res.json({ viajes: (await viajesRecientes(deps)).map(viajePublico) });
+  });
+
   rutas.get('/:id', async (req, res) => {
     // A diferencia de /usuarios/:id, hay que buscar el viaje para saber de
     // quién es. Uno ajeno da la misma respuesta que uno que no existe.
@@ -156,13 +164,18 @@ export function rutasViajes(
     }
 
     let seguidor: Seguidor | null = null;
+    let cerrada = false;
     const canal = abrirSse(res, {
       latidoMs: deps.seguimiento.opciones.latidoMs,
       reintentoMs: deps.seguimiento.opciones.reintentoMs,
       alCerrar: () => {
+        cerrada = true;
         if (seguidor) deps.seguimiento.quitar(seguidor);
       },
     });
+    // El cliente ya se había ido (abrirSse lo detecta): no se registra, así no
+    // ocupa uno de sus lugares (maximoPorUsuario).
+    if (cerrada) return;
     // Primero se registra y después se lee: lo que pase mientras tanto espera
     // en el seguidor y no se pierde (ver SeguimientoViajes.agregar).
     seguidor = deps.seguimiento.agregar({ viajeId, usuarioId: solicitante.id, choferId: viaje.choferId, canal });

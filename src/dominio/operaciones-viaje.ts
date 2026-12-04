@@ -66,6 +66,12 @@ export async function viajesEnCurso(deps: DependenciasViajes): Promise<Viaje[]> 
   return deps.viajes.listar({ soloEnCurso: true, limite: LIMITE_LISTADO });
 }
 
+// El historial del operador: los últimos viajes de todos, en cualquier
+// estado, del más nuevo al más viejo.
+export async function viajesRecientes(deps: DependenciasViajes): Promise<Viaje[]> {
+  return deps.viajes.listar({ limite: LIMITE_LISTADO });
+}
+
 // Los viajes que esperan chofer, del más nuevo al más viejo. Es lo que ve el
 // chofer para elegir cuál aceptar mientras no existan las ofertas (#20), que
 // le van a mostrar solo los cercanos y por un tiempo limitado.

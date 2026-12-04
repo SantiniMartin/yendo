@@ -4,15 +4,22 @@
 
 @layer components {
   .boton {
-    @apply rounded-lg bg-emerald-600 px-4 py-2 font-medium text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50;
+    @apply rounded-xl bg-marca-500 px-4 py-2.5 font-semibold text-tinta-900 shadow-sm transition hover:bg-marca-600 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50;
+  }
+  /* El botón principal de cada pantalla: pedir, pagar. */
+  .boton-grande {
+    @apply rounded-2xl bg-tinta-900 px-4 py-3.5 text-base font-semibold text-white shadow-md transition hover:bg-tinta-800 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40;
   }
   .boton-secundario {
-    @apply rounded-lg border border-slate-300 bg-white px-4 py-2 font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-50;
+    @apply rounded-xl border border-slate-200 bg-white px-4 py-2.5 font-medium text-slate-700 transition hover:bg-slate-50 disabled:opacity-50;
   }
   .campo {
-    @apply w-full rounded-lg border border-slate-300 px-3 py-2 focus:border-emerald-500 focus:outline-none;
+    @apply w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 focus:border-marca-500 focus:bg-white focus:outline-none;
   }
   .tarjeta {
-    @apply rounded-xl border border-slate-200 bg-white p-4 shadow-sm;
+    @apply rounded-2xl bg-white p-4 shadow-sm ring-1 ring-tinta-900/5;
+  }
+  .etiqueta {
+    @apply inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-600;
   }
 }
