@@ -266,7 +266,7 @@ Se cuenta por dirección IP, en tres niveles. Pasado el tope responde **429** co
 
 ### Encabezados y CORS
 
-`helmet` agrega los encabezados de seguridad (`Content-Security-Policy`, `Strict-Transport-Security`, `X-Content-Type-Options`, `X-Frame-Options`...) y saca `X-Powered-By`. CORS solo acepta los orígenes de `CORS_ORIGENES` (cada uno con la forma `http://localhost:5173`, sin barra final; un `*` hace fallar el arranque). Sin esa variable, ninguna página de otro origen puede usar la API desde un navegador; curl, k6 y las llamadas de servidor a servidor no pasan por CORS. No se permiten cookies: la sesión va en `Authorization`.
+`helmet` agrega los encabezados de seguridad (`Content-Security-Policy`, `Strict-Transport-Security`, `X-Content-Type-Options`, `X-Frame-Options`...) y saca `X-Powered-By`. La **CSP de la API** es `default-src 'none'`: solo devuelve JSON, así que el navegador no carga ni ejecuta nada desde sus respuestas, y no se puede mostrar en un iframe (`frame-ancestors 'none'`). La **CSP de la página web** está en `web/vite.config.ts`: solo scripts, estilos e imágenes del propio origen, y `fetch` solo a `/api`; un `<script>` o un `onerror=` inyectado no se ejecuta. Al construir (`npm run build`) queda como `<meta>` en el `index.html`; en desarrollo se relaja lo mínimo que necesita Vite para la recarga en caliente. CORS solo acepta los orígenes de `CORS_ORIGENES` (cada uno con la forma `http://localhost:5173`, sin barra final; un `*` hace fallar el arranque). Sin esa variable, ninguna página de otro origen puede usar la API desde un navegador; curl, k6 y las llamadas de servidor a servidor no pasan por CORS. No se permiten cookies: la sesión va en `Authorization`.
 
 ### Dependencias y npm audit
 

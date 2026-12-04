@@ -14,8 +14,28 @@ import { responderError } from './errores.js';
 // helmet agrega encabezados que le piden al navegador cuidarse (no adivinar el
 // tipo de contenido, no mostrar la página dentro de un iframe, usar siempre
 // HTTPS...) y saca X-Powered-By, que le cuenta a cualquiera que usamos Express.
+//
+// Content-Security-Policy (CSP): la lista de lo que el navegador puede cargar o
+// ejecutar desde una respuesta. Esta API solo devuelve JSON, nunca una página,
+// así que la política es "nada": ni scripts, ni estilos, ni imágenes, ni
+// formularios, ni mostrarse dentro de un iframe de otro sitio. Si algún día un
+// atacante lograra que el navegador abra una respuesta de la API como HTML (por
+// ejemplo, con un texto suyo adentro), no se ejecutaría nada.
+//
+// La CSP de la página web (la que sí carga scripts) está en web/vite.config.ts.
+export const CSP_DE_LA_API = {
+  defaultSrc: ["'none'"],
+  baseUri: ["'none'"],
+  formAction: ["'none'"],
+  frameAncestors: ["'none'"],
+};
+
 export function encabezadosDeSeguridad(): RequestHandler {
-  return helmet();
+  return helmet({
+    contentSecurityPolicy: { useDefaults: false, directives: CSP_DE_LA_API },
+    // Lo mismo que frame-ancestors 'none', para navegadores viejos.
+    frameguard: { action: 'deny' },
+  });
 }
 
 // ---------------------------------------------------------------------------

@@ -19,11 +19,29 @@ describe('encabezados de seguridad (helmet)', () => {
     const respuesta = await request(appCon()).get('/health');
 
     expect(respuesta.headers['x-content-type-options']).toBe('nosniff');
-    expect(respuesta.headers['x-frame-options']).toBe('SAMEORIGIN');
+    expect(respuesta.headers['x-frame-options']).toBe('DENY');
     expect(respuesta.headers['strict-transport-security']).toContain('max-age=');
-    expect(respuesta.headers['content-security-policy']).toContain("default-src 'self'");
     expect(respuesta.headers['referrer-policy']).toBeDefined();
     expect(respuesta.headers['cross-origin-resource-policy']).toBeDefined();
+  });
+
+  it('la CSP de la API no deja cargar ni ejecutar nada: solo devuelve JSON', async () => {
+    const respuesta = await request(appCon()).get('/health');
+    const csp = respuesta.headers['content-security-policy'] as string;
+
+    expect(csp).toContain("default-src 'none'");
+    expect(csp).toContain("frame-ancestors 'none'");
+    expect(csp).toContain("base-uri 'none'");
+    expect(csp).toContain("form-action 'none'");
+    // Ninguna fuente permitida, ni siquiera el propio origen.
+    expect(csp).not.toContain("'self'");
+    expect(csp).not.toContain('unsafe-inline');
+  });
+
+  it('la CSP también sale en los errores', async () => {
+    const respuesta = await request(appCon()).get('/ruta-que-no-existe');
+
+    expect(respuesta.headers['content-security-policy']).toContain("default-src 'none'");
   });
 
   it('no avisa que usa Express (sin X-Powered-By)', async () => {
